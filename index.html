@@ -11,14 +11,14 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Cinema P&J">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#060512">
+<meta name="theme-color" content="#050507">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="manifest" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=23">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,300;1,9..40,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=34">
 </head>
 <body>
 
@@ -247,6 +247,12 @@
 <symbol id="i-chevron-right" viewBox="0 0 24 24">
   <path d="m9 18 6-6-6-6" />
 </symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24">
+  <path d="m6 9 6 6 6-6" />
+</symbol>
+<symbol id="i-clock" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
+</symbol>
 <symbol id="i-trending" viewBox="0 0 24 24">
   <path d="M16 7h6v6" />
   <path d="m22 7-8.5 8.5-5-5L2 17" />
@@ -279,6 +285,12 @@
   <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
   <path d="M3 3v5h5" />
 </symbol>
+<symbol id="i-meh" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <path d="M8 15h8" />
+  <path d="M9 9h.01" />
+  <path d="M15 9h.01" />
+</symbol>
 <symbol id="i-x" viewBox="0 0 24 24">
   <path d="M18 6 6 18" />
   <path d="m6 6 12 12" />
@@ -287,8 +299,7 @@
 </svg>
 
 <div class="splash-screen" id="splashScreen">
-  <div class="splash-glow-bg"><span></span><span></span><span></span></div>
-  <div class="splash-grain"></div>
+  <div class="splash-glow-bg"><span></span><span></span></div>
 
   <div class="splash-photo-wrap">
     <div class="splash-glow"></div>
@@ -297,19 +308,19 @@
     <img class="splash-photo" src="https://res.cloudinary.com/dam2gd3fj/image/upload/v1785766129/n%C3%B3s_tezcx6.png" alt="Paulo e Julia">
     <div class="splash-particles" id="splashParticles"></div>
   </div>
+  <div class="splash-word">Paulo <span>&amp;</span> Julia<small>Nosso diário de cinema</small></div>
 </div>
 
 <div class="bg-scrim"></div>
 <div class="aurora"><span></span><span></span></div>
 
-<header>
+<header class="app-header">
   <div class="hero-photo-wrap">
-    <div class="hero-glow"></div>
     <img class="hero-photo" src="https://res.cloudinary.com/dam2gd3fj/image/upload/v1785766129/n%C3%B3s_tezcx6.png" alt="Paulo e Julia">
   </div>
   <div class="hero-text">
-    <span class="hero-kicker">Paulo &amp; Julia</span>
-    <h1>Nosso registro de filmes</h1>
+    <span class="hero-kicker">Diário de cinema</span>
+    <h1><span class="dim">Oi,</span> Paulo &amp; Julia</h1>
   </div>
   <button type="button" class="settings-btn" id="settingsBtn" aria-label="Configurações"><svg class="icon"><use href="#i-settings"/></svg></button>
 </header>
@@ -340,10 +351,18 @@
     <div class="list-head">
       <div class="list-head-top">
         <div>
-          <h2>Filmes assistidos</h2>
-          <div class="list-head-sub"><span id="dTotal">0</span> filmes · Paulo <span id="dAvgPaulo">—</span> · Julia <span id="dAvgJulia">—</span></div>
+          <h2>Filmes <span class="dim">assistidos</span></h2>
         </div>
         <button class="add-btn" id="addMovieBtn"><svg class="icon"><use href="#i-plus"/></svg> Novo filme</button>
+      </div>
+      <div class="recent-block" id="diarioRecentBlock" hidden>
+        <div class="recent-head">Vistos por último</div>
+        <div class="recent-rail" id="diarioRecentRail"></div>
+      </div>
+      <div class="stat-strip">
+        <div class="stat-pill"><strong id="dTotal">0</strong><span>filmes</span></div>
+        <div class="stat-pill p"><strong id="dAvgPaulo">—</strong><span><i class="rate-dot p"></i>média Paulo</span></div>
+        <div class="stat-pill j"><strong id="dAvgJulia">—</strong><span><i class="rate-dot j"></i>média Julia</span></div>
       </div>
       <div class="reorder-hint" id="diarioReorderHint">Segure a alça <svg class="icon"><use href="#i-grip-vertical"/></svg> e arraste pra reordenar. A busca e os filtros ficam pausados enquanto isso.</div>
       <div class="search-wrap" id="diarioSearchWrap">
@@ -375,8 +394,8 @@
     <div class="list-head">
       <div class="list-head-top">
         <div>
-          <h2>Quero ver</h2>
-          <div class="list-head-sub"><span id="wTotal">0</span> filmes guardados</div>
+          <h2>Quero <span class="dim">ver</span></h2>
+          <div class="list-head-sub"><span id="wTotal">0</span> filmes guardados pra uma noite dessas</div>
         </div>
         <button class="add-btn" id="addWatchlistBtn"><svg class="icon"><use href="#i-plus"/></svg> Adicionar</button>
       </div>
@@ -403,70 +422,61 @@
   </div>
 </section>
 
-<!-- ==================== ABA: ROLETA DO OSCAR ==================== -->
+<!-- ==================== ABA: ROLETA ==================== -->
 <section class="tab-panel" id="panel-roleta" hidden>
+  <div class="page-head">
+    <h2>O que a gente <span class="dim">vê hoje?</span></h2>
+  </div>
   <div class="tabs tabs-sub" id="rouletteModeSwitch">
     <button class="mode-btn" data-mode="oscar"><svg class="icon"><use href="#i-trophy"/></svg> Oscar</button>
     <button class="mode-btn" data-mode="watchlist"><svg class="icon"><use href="#i-popcorn"/></svg> Nossa lista</button>
+    <button class="mode-btn" data-mode="duo"><svg class="icon"><use href="#i-users"/></svg> A dois</button>
   </div>
 
-  <div id="oscarRouletteMode">
-  <div class="progress-card">
-    <div class="progress-card-top">
-      <div>
-        <div class="progress-card-lbl"><svg class="icon"><use href="#i-trophy"/></svg> Maratona do Oscar</div>
-        <div class="progress-card-num"><strong id="prog-count">0</strong> de <span id="prog-total-num">56</span> vencedores</div>
+  <!-- Roleta do Oscar (tema dourado) -->
+  <div id="oscarRouletteMode" class="roulette-mode" data-theme="oscar">
+    <div class="rl-bar">
+      <div class="rl-progress">
+        <div class="rl-progress-txt"><strong id="prog-count">0</strong> de <span id="prog-total-num">56</span> vencedores vistos <span class="rl-pct" id="prog-pct">0%</span></div>
+        <div class="progress-track"><div class="progress-fill" id="prog-fill"></div></div>
       </div>
-      <div class="progress-card-pct" id="prog-pct">0%</div>
-    </div>
-    <div class="progress-track"><div class="progress-fill" id="prog-fill"></div></div>
-  </div>
-
-  <div class="stage">
-    <div class="wheel-area">
-      <div class="wheel-halo" id="wheelHalo"></div>
-      <svg class="pointer" viewBox="0 0 34 38" fill="none">
-        <path d="M17 38L0 8H34L17 38Z" fill="url(#pg)"/>
-        <defs><linearGradient id="pg" x1="17" y1="8" x2="17" y2="38"><stop stop-color="#ffcc4d"/><stop offset="1" stop-color="#ff3fb0"/></linearGradient></defs>
-        <circle cx="17" cy="6" r="5" fill="#ffcc4d" stroke="#4c1d95" stroke-width="1.5"/>
-      </svg>
-      <div class="wheel-outer">
-        <div class="wheel-spin-wrap" id="wheelWrap">
-          <canvas id="wheelCanvas"></canvas>
-        </div>
-      </div>
-      <div class="hub"></div>
-    </div>
-
-    <button class="spin-btn" id="spinBtn">Girar a roleta</button>
-    <div class="spin-options">
-      <div>
+      <div class="rl-toggles">
         <label class="pending-toggle">
           <input type="checkbox" id="onlyPendingToggle">
-          Sortear só entre os pendentes
+          Só os que faltam
         </label>
-        <div class="pending-hint" id="pendingHint" style="display:none;"><svg class="icon"><use href="#i-sparkles"/></svg> Vocês já viram tudo — sorteando entre todos de novo!</div>
+        <label class="pending-toggle">
+          <input type="checkbox" id="streamToggleOscar">
+          Nos nossos streamings
+        </label>
       </div>
     </div>
-    <div class="veto-bar"></div>
+    <div class="stream-hint" id="streamHintOscar"></div>
+    <div class="pending-hint" id="pendingHint" style="display:none;"><svg class="icon"><use href="#i-sparkles"/></svg> Vocês já viram tudo — sorteando entre todos de novo!</div>
 
-    <div class="result" id="resultCard">
-      <div class="r-year" id="rYear">—</div>
-      <div class="r-title" id="rTitle">Gire para descobrir o filme da noite</div>
-      <div class="r-tag" id="rTag"></div>
-      <div class="r-media" id="rMedia"></div>
-      <div class="r-providers" id="rProviders"></div>
-      <div class="r-actions" id="rActions" style="display:none;">
-        <button class="r-btn mark-ok" id="rMark">Marcar como assistido</button>
+    <div class="stage">
+      <div class="reel" id="oscarReel"></div>
+      <button class="spin-btn" id="spinBtn"><svg class="icon"><use href="#i-dices"/></svg> Girar</button>
+      <div class="reel-hint">ou arremesse a fileira pro lado</div>
+      <div class="veto-bar"></div>
+
+      <div class="result" id="resultCard">
+        <div class="r-year" id="rYear">—</div>
+        <div class="r-title" id="rTitle">Gire para descobrir o filme da noite</div>
+        <div class="r-tag" id="rTag"></div>
+        <div class="r-media" id="rMedia"></div>
+        <div class="r-providers" id="rProviders"></div>
+        <div class="r-actions" id="rActions" style="display:none;">
+          <button class="r-btn mark-ok" id="rMark">Marcar como assistido</button>
+        </div>
+        <div class="veto-row" id="rVeto"></div>
       </div>
-      <div class="veto-row" id="rVeto"></div>
     </div>
-  </div>
 
   <div class="list-section">
     <div class="list-head">
       <div class="list-head-top">
-        <h2>Vencedores desde 1970</h2>
+        <h2>Vencedores <span class="dim">desde 1970</span></h2>
       </div>
       <div class="search-wrap">
         <svg class="icon"><use href="#i-search"/></svg>
@@ -483,26 +493,23 @@
   </div>
   </div>
 
-  <div id="watchlistRouletteMode" hidden>
-    <div class="profile-intro" style="margin-top:14px;">
-      <p>Escolha um ou mais gêneros (ou deixe todos) e gire entre os filmes que vocês guardaram pra ver. Os que vocês marcaram com <svg class="icon flame-inline"><use href="#i-flame"/></svg> aparecem mais vezes e têm mais chance de sair.</p>
+  <!-- Roleta da nossa lista (tema roxo) -->
+  <div id="watchlistRouletteMode" class="roulette-mode" data-theme="lista" hidden>
+    <div class="chip-row" id="wrGenreChips"></div>
+    <div class="rl-bar rl-bar-list">
+      <div class="pending-hint" id="wrPoolHint"></div>
+      <label class="pending-toggle">
+        <input type="checkbox" id="streamToggleList">
+        Nos nossos streamings
+      </label>
     </div>
-    <div class="chip-row" id="wrGenreChips" style="max-width:640px; margin:10px auto 0; justify-content:center;"></div>
-    <div class="pending-hint" id="wrPoolHint" style="text-align:center; margin-top:8px;"></div>
+    <div class="stream-hint" id="streamHintList"></div>
 
     <div id="wrHasItems">
       <div class="stage">
-        <!-- Caça-níquel de pôsteres: a fileira passa e para no filme sorteado -->
-        <div class="slot-machine" id="slotMachine">
-          <div class="slot-bulbs top"></div>
-          <div class="slot-window">
-            <div class="slot-strip" id="slotStrip"></div>
-          </div>
-          <div class="slot-pointer"></div>
-          <div class="slot-bulbs bottom"></div>
-        </div>
-
-        <button class="spin-btn" id="wrSpinBtn">Girar</button>
+        <div class="reel" id="listReel"></div>
+        <button class="spin-btn" id="wrSpinBtn"><svg class="icon"><use href="#i-dices"/></svg> Girar</button>
+        <div class="reel-hint">Quem tem <svg class="icon flame-inline"><use href="#i-flame"/></svg> aparece mais vezes na fileira</div>
         <div class="veto-bar"></div>
 
         <div class="result" id="wrResultCard">
@@ -520,77 +527,120 @@
     </div>
     <div class="empty-state" id="wrEmptyState">Nenhum filme guardado com esses gêneros ainda. Adiciona alguns na aba "Quero ver" primeiro.</div>
   </div>
+
+  <!-- Sessão a dois (tema rosa) -->
+  <div id="duoRouletteMode" class="roulette-mode" data-theme="duo" hidden>
+    <div class="duo-me" id="duoMe">
+      <span>Neste celular</span>
+      <button type="button" data-me="paulo"><span class="rate-dot p"></span>Paulo</button>
+      <button type="button" data-me="julia"><span class="rate-dot j"></span>Julia</button>
+    </div>
+    <div id="duoBody"></div>
+    <div class="duo-hint" id="duoHint" role="status"></div>
+  </div>
 </section>
 
 <!-- ==================== ABA: NÓS (perfil do casal) ==================== -->
 <section class="tab-panel" id="panel-perfil" hidden>
-  <!-- Capa do perfil do casal -->
-  <div class="profile-banner">
+  <!-- Capa do casal -->
+  <div class="us-hero">
     <div class="profile-banner-bg" id="profileBannerBg"></div>
-    <div class="profile-banner-inner">
+    <div class="us-hero-inner">
       <div class="profile-avatar-wrap">
         <img class="profile-avatar" src="https://res.cloudinary.com/dam2gd3fj/image/upload/v1785766129/n%C3%B3s_tezcx6.png" alt="Paulo e Julia">
       </div>
       <h2 class="profile-name">Paulo <em>&amp;</em> Julia</h2>
       <p class="profile-since" id="profileSince">O que a gente descobriu assistindo filme atrás de filme.</p>
-      <div class="profile-stats">
-        <div class="profile-stat"><strong id="pTotal">0</strong><span>filmes juntos</span></div>
-        <div class="profile-stat"><strong id="pAvg">—</strong><span>média do casal</span></div>
-        <div class="profile-stat"><strong id="pTopGenre">—</strong><span>gênero favorito</span></div>
-        <div class="profile-stat"><strong id="pCritico">—</strong><span>mais crítico(a)</span></div>
+    </div>
+  </div>
+
+  <!-- Números do casal em blocos -->
+  <div class="us-bento">
+    <div class="bento-tile bento-total">
+      <span class="bento-lbl">Filmes juntos</span>
+      <strong id="pTotal">0</strong>
+      <div class="bento-split" id="pWhereSplit"></div>
+    </div>
+    <div class="bento-tile bento-avg">
+      <span class="bento-lbl">Média do casal</span>
+      <div class="bento-ring">
+        <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="ring-track" cx="50" cy="50" r="42"/><circle class="ring-fill" id="pAvgRing" cx="50" cy="50" r="42" pathLength="100"/></svg>
+        <strong id="pAvg">—</strong>
+      </div>
+    </div>
+    <div class="bento-tile bento-genre">
+      <span class="bento-lbl">Gênero favorito</span>
+      <strong id="pTopGenre">—</strong>
+    </div>
+    <div class="bento-tile bento-duel">
+      <span class="bento-lbl">Mais exigente</span>
+      <strong id="pCritico">—</strong>
+      <div class="duel-mini" id="pDuel"></div>
+    </div>
+  </div>
+
+  <!-- Atalhos pras seções -->
+  <nav class="us-jump" id="usJump" aria-label="Seções do perfil">
+    <button type="button" data-target="usFavs">Favoritos</button>
+    <button type="button" data-target="usAch">Conquistas</button>
+    <button type="button" data-target="usWrapped">Retrospectiva</button>
+    <button type="button" data-target="usRank">Ranking</button>
+    <button type="button" data-target="usClash">Discordâncias</button>
+    <button type="button" data-target="usGenres">Gêneros</button>
+    <button type="button" data-target="usChart">Notas no tempo</button>
+  </nav>
+
+  <div class="profile-section" id="usFavs">
+    <div class="us-head"><h2>Favoritos</h2><p>Os quatro filmes de cada um. Toque num espaço vazio pra escolher.</p></div>
+    <div class="fav-columns">
+      <div class="fav-section" data-who="julia">
+        <div class="fav-head"><h3 class="fav-who"><span class="who-dot j"></span> Julia</h3></div>
+        <div class="fav-shelf" id="favShelfJulia"></div>
+      </div>
+      <div class="fav-section" data-who="paulo">
+        <div class="fav-head"><h3 class="fav-who"><span class="who-dot p"></span> Paulo</h3></div>
+        <div class="fav-shelf" id="favShelfPaulo"></div>
       </div>
     </div>
   </div>
 
-  <div class="fav-columns">
-    <div class="fav-section" data-who="julia">
-      <div class="fav-head">
-        <h2 class="profile-section-title"><span class="who-dot j"></span> Favoritos da Julia</h2>
-      </div>
-      <div class="fav-shelf" id="favShelfJulia"></div>
-    </div>
-
-    <div class="fav-section" data-who="paulo">
-      <div class="fav-head">
-        <h2 class="profile-section-title"><span class="who-dot p"></span> Favoritos do Paulo</h2>
-      </div>
-      <div class="fav-shelf" id="favShelfPaulo"></div>
-    </div>
+  <div class="profile-section" id="usAch">
+    <div class="us-head"><h2>Conquistas</h2><p>Metas de vocês dois. Elas vão se desbloqueando sozinhas.</p></div>
+    <div id="achRoot"></div>
   </div>
 
-  <div class="profile-section">
-    <h2 class="profile-section-title"><svg class="icon"><use href="#i-sparkles"/></svg> <span id="wrappedTitle">Retrospectiva</span></h2>
+  <div class="profile-section" id="usWrapped">
+    <div class="us-head"><h2><span id="wrappedTitle">Retrospectiva</span></h2><p>Arraste pro lado pra ver o ano de vocês.</p></div>
     <div id="profileWrapped"></div>
   </div>
 
-  <div class="profile-section">
-    <h2 class="profile-section-title"><svg class="icon"><use href="#i-star"/></svg> Melhores notas</h2>
+  <div class="profile-section" id="usRank">
+    <div class="us-head"><h2>Melhores notas</h2></div>
     <div class="profile-top-filter" id="profileTopFilter">
-      <button class="mode-btn active" data-who="geral">Geral</button>
+      <button class="mode-btn active" data-who="geral">Casal</button>
       <button class="mode-btn" data-who="paulo">Paulo</button>
       <button class="mode-btn" data-who="julia">Julia</button>
     </div>
     <div id="profileTopList"></div>
   </div>
 
-  <div class="profile-section">
-    <h2 class="profile-section-title"><svg class="icon"><use href="#i-scale"/></svg> Onde mais discordamos</h2>
+  <div class="profile-section" id="usClash">
+    <div class="us-head"><h2>Onde mais discordamos</h2><p>Cada bolinha é a nota de um. Quanto mais longe, maior a briga.</p></div>
     <div id="profileClashList"></div>
   </div>
 
-  <div class="profile-section">
-    <h2 class="profile-section-title"><svg class="icon"><use href="#i-trending"/></svg> Notas ao longo do tempo</h2>
-    <p class="chart-sub">Cada ponto é um filme, do primeiro registrado ao mais recente. Toque no gráfico pra ver qual é.</p>
+  <div class="profile-section" id="usGenres">
+    <div class="us-head"><h2>Filmes por gênero</h2></div>
+    <div id="profileGenreBars"></div>
+  </div>
+
+  <div class="profile-section" id="usChart">
+    <div class="us-head"><h2>Notas ao longo do tempo</h2><p>Cada ponto é um filme, do primeiro ao mais recente. Toque pra ver qual é.</p></div>
     <div class="chart-legend">
       <span class="chart-key p"><span class="chart-swatch"></span>Paulo</span>
       <span class="chart-key j"><span class="chart-swatch"></span>Julia</span>
     </div>
     <div class="rating-chart" id="ratingChart"></div>
-  </div>
-
-  <div class="profile-section">
-    <h2 class="profile-section-title"><svg class="icon"><use href="#i-clapperboard"/></svg> Filmes por gênero</h2>
-    <div id="profileGenreBars"></div>
   </div>
 </section>
 
@@ -621,30 +671,38 @@
     <div class="dup-warning" id="diarioDupWarning" style="display:none;"><svg class="icon"><use href="#i-triangle-alert"/></svg> Esse filme já está no seu Diário.</div>
 
     <span class="field-label">Onde assistiram</span>
-    <div class="chip-row" style="padding-top:0;">
+    <div class="seg-row">
       <div class="toggle-chip" id="whereCinema"><svg class="icon"><use href="#i-clapperboard"/></svg> Cinema</div>
-      <div class="toggle-chip" id="whereCasa"><svg class="icon"><use href="#i-sofa"/></svg> Casa</div>
+      <div class="toggle-chip" id="whereCasa"><svg class="icon"><use href="#i-sofa"/></svg> Em casa</div>
     </div>
 
-    <span class="field-label">Categoria</span>
+    <span class="field-label">Gêneros</span>
     <div id="diarioGenreRow"></div>
 
     <span class="field-label">Notas</span>
     <div class="rate-grid">
-      <label class="rate-card p">
-        <span class="rate-card-who"><span class="rate-dot p"></span>Paulo</span>
-        <span class="rate-input-wrap">
-          <input type="number" inputmode="decimal" class="rate-input" id="diarioRatePaulo" min="0" max="10" step="0.5" placeholder="—">
-          <span class="rate-sub">/10</span>
-        </span>
-      </label>
-      <label class="rate-card j">
-        <span class="rate-card-who"><span class="rate-dot j"></span>Julia</span>
-        <span class="rate-input-wrap">
-          <input type="number" inputmode="decimal" class="rate-input" id="diarioRateJulia" min="0" max="10" step="0.5" placeholder="—">
-          <span class="rate-sub">/10</span>
-        </span>
-      </label>
+      <div class="rate-card p">
+        <div class="rate-top">
+          <span class="rate-card-who"><span class="rate-dot p"></span>Paulo</span>
+          <span class="rate-input-wrap">
+            <input type="number" inputmode="decimal" class="rate-input" id="diarioRatePaulo" min="0" max="10" step="0.1" placeholder="—" aria-label="Nota do Paulo">
+            <span class="rate-sub">/10</span>
+          </span>
+        </div>
+        <input type="range" class="rate-range" min="0" max="10" step="0.1" value="0" aria-label="Arrastar nota do Paulo">
+        <div class="rate-foot"><span>0</span><button type="button" class="rate-clear">Sem nota</button><span>10</span></div>
+      </div>
+      <div class="rate-card j">
+        <div class="rate-top">
+          <span class="rate-card-who"><span class="rate-dot j"></span>Julia</span>
+          <span class="rate-input-wrap">
+            <input type="number" inputmode="decimal" class="rate-input" id="diarioRateJulia" min="0" max="10" step="0.1" placeholder="—" aria-label="Nota da Julia">
+            <span class="rate-sub">/10</span>
+          </span>
+        </div>
+        <input type="range" class="rate-range" min="0" max="10" step="0.1" value="0" aria-label="Arrastar nota da Julia">
+        <div class="rate-foot"><span>0</span><button type="button" class="rate-clear">Sem nota</button><span>10</span></div>
+      </div>
     </div>
 
     <span class="field-label">O que vocês acharam</span>
@@ -681,7 +739,7 @@
     <div class="field-hint tmdb-hint"></div>
     <div class="dup-warning" id="watchlistDupWarning" style="display:none;"><svg class="icon"><use href="#i-triangle-alert"/></svg> Esse filme já está na sua lista.</div>
 
-    <span class="field-label">Categoria</span>
+    <span class="field-label">Gêneros</span>
     <div id="watchlistGenreRow"></div>
 
     <span class="field-label">Quem quer muito ver?</span>
@@ -736,57 +794,70 @@
 </div>
 
 <!-- ==================== TELA DE LEITURA DO FILME ==================== -->
-<div class="modal-overlay" id="movieViewOverlay">
+<div class="modal-overlay view-overlay" id="movieViewOverlay">
   <div class="modal-card view-card">
-    <div class="modal-close" id="movieViewClose"><svg class="icon"><use href="#i-x"/></svg></div>
+    <button type="button" class="modal-close view-close" id="movieViewClose" aria-label="Fechar"><svg class="icon"><use href="#i-chevron-down"/></svg></button>
 
-    <div class="view-hero">
-      <div class="view-backdrop" id="movieViewBackdrop"></div>
-      <div class="view-hero-inner">
-        <div class="view-photo" id="movieViewPhoto"></div>
-        <div class="view-hero-text">
-          <div class="view-eyebrow" id="movieViewEyebrow"></div>
-          <h2 class="view-title" id="movieViewTitle"></h2>
-          <div class="view-meta" id="movieViewMeta"></div>
-        </div>
-      </div>
+    <div class="view-cover">
+      <div class="view-photo" id="movieViewPhoto"></div>
+      <div class="view-cover-fade" aria-hidden="true"></div>
+    </div>
+
+    <div class="view-head">
+      <div class="view-eyebrow" id="movieViewEyebrow"></div>
+      <h2 class="view-title" id="movieViewTitle"></h2>
+      <p class="view-tagline" id="movieViewTagline" hidden></p>
+      <div class="view-meta" id="movieViewMeta"></div>
+      <div class="view-genres" id="movieViewGenres"></div>
     </div>
 
     <div class="view-body">
-      <div class="view-genres" id="movieViewGenres"></div>
-
-      <div class="view-rating" id="movieViewRating" style="display:none;">
-        <div class="view-rating-item">
-          <span class="rate-dot p"></span>
-          <span>Paulo</span>
-          <strong id="movieViewRatingPaulo">—</strong>
+      <!-- Notas do casal: anel com a média + uma barra pra cada um -->
+      <div class="view-score" id="movieViewRating" style="display:none;">
+        <div class="view-score-ring" id="movieViewScoreRing">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="ring-track" cx="50" cy="50" r="44"/>
+            <circle class="ring-fill" id="movieViewRingFill" cx="50" cy="50" r="44" pathLength="100"/>
+          </svg>
+          <div class="view-score-num"><strong id="movieViewMedia">—</strong><span>do casal</span></div>
         </div>
-        <div class="view-rating-item">
-          <span class="rate-dot j"></span>
-          <span>Julia</span>
-          <strong id="movieViewRatingJulia">—</strong>
+        <div class="view-score-bars">
+          <div class="view-bar p">
+            <div class="view-bar-top"><span>Paulo</span><strong id="movieViewRatingPaulo">—</strong></div>
+            <div class="view-bar-track"><i id="movieViewBarPaulo"></i></div>
+          </div>
+          <div class="view-bar j">
+            <div class="view-bar-top"><span>Julia</span><strong id="movieViewRatingJulia">—</strong></div>
+            <div class="view-bar-track"><i id="movieViewBarJulia"></i></div>
+          </div>
+          <div class="view-score-note" id="movieViewScoreNote"></div>
         </div>
       </div>
 
-      <div class="view-section" id="movieViewObsSection">
-        <h3><svg class="icon"><use href="#i-book-open"/></svg> <span id="movieViewObsTitle">Nossa resenha</span></h3>
+      <!-- Quem quer ver (lista "Quero ver") -->
+      <div class="view-hype" id="movieViewHype" hidden></div>
+
+      <figure class="view-quote" id="movieViewObsSection">
+        <span class="view-quote-mark" aria-hidden="true">&ldquo;</span>
         <p id="movieViewObsText"></p>
-      </div>
+        <figcaption id="movieViewObsTitle">Nossa resenha</figcaption>
+      </figure>
 
       <div class="view-section" id="movieViewOverviewSection" style="display:none;">
-        <h3><svg class="icon"><use href="#i-clapperboard"/></svg> Sinopse</h3>
+        <h3>Sinopse</h3>
         <p id="movieViewOverviewText"></p>
+        <button type="button" class="view-more" id="movieViewOverviewMore" hidden>Ler mais</button>
       </div>
 
       <div class="view-section" id="movieViewProvidersSection" style="display:none;">
-        <h3><svg class="icon"><use href="#i-tv"/></svg> Onde assistir</h3>
+        <h3>Onde assistir</h3>
         <div id="movieViewProviders"></div>
       </div>
+    </div>
 
-      <div class="modal-actions">
-        <button class="modal-mark-watched" id="movieViewMarkWatchedBtn" style="display:none;"><svg class="icon"><use href="#i-check"/></svg> Já assisti</button>
-        <button class="modal-save view-edit-btn" id="movieViewEditBtn"><svg class="icon"><use href="#i-pencil"/></svg> Editar</button>
-      </div>
+    <div class="modal-actions view-actions">
+      <button class="modal-save view-edit-btn" id="movieViewEditBtn"><svg class="icon"><use href="#i-pencil"/></svg> Editar</button>
+      <button class="modal-mark-watched" id="movieViewMarkWatchedBtn" style="display:none;"><svg class="icon"><use href="#i-check"/></svg> Já assisti</button>
     </div>
   </div>
 </div>
@@ -841,6 +912,17 @@
       <p class="settings-note">A chave fica guardada na nuvem do app e vale pros dois aparelhos.</p>
     </div>
 
+    <div class="settings-block" id="streamSettings">
+      <div class="settings-head">
+        <div>
+          <h3 class="settings-title">Nossos streamings</h3>
+          <p class="settings-desc">Marquem os que vocês assinam. Nas roletas, o botão "Nos nossos streamings" sorteia só o que dá pra ver neles agora.</p>
+        </div>
+      </div>
+      <div class="stream-picker" id="streamPicker"></div>
+      <div class="settings-msg" id="streamPickerMsg"></div>
+    </div>
+
     <div class="settings-block">
       <label class="settings-switch-row">
         <span>
@@ -856,10 +938,10 @@
 <button class="fab" id="fabSpin" aria-label="Girar a roleta"><svg class="icon"><use href="#i-dices"/></svg></button>
 
 <footer>
-  Feito para Paulo &amp; Julia <span class="heart">♥</span> — filme por filme, sessão por sessão.
+  Feito para Paulo &amp; Julia <span class="heart">♥</span> filme por filme, sessão por sessão.
   <div class="footer-credits">Capas, sinopses e onde assistir: <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a> e JustWatch. Este app usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.</div>
 </footer>
 
-<script type="module" src="app.js?v=23"></script>
+<script type="module" src="app.js?v=34"></script>
 </body>
 </html>

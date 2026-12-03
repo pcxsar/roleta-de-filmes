@@ -141,7 +141,7 @@ const ALL_OSCAR_WINNERS = [
 // salvas no navegador continuam batendo com o filme certo.
 const MOVIES = ALL_OSCAR_WINNERS.filter(m => parseInt(String(m.y).slice(0,4), 10) >= 1970);
 
-const DECADE_COLORS = {1970:'#ffcc4d', 1980:'#ff3fb0', 1990:'#8b5cf6', 2000:'#2fe6d1', 2010:'#5eb8ff', 2020:'#ff7a59'};
+const DECADE_COLORS = {1970:'#f2b84b', 1980:'#f07ab4', 1990:'#aeacff', 2000:'#7fd3ac', 2010:'#78b8ff', 2020:'#ff9a76'};
 function decadeOf(m){ return Math.floor(parseInt(String(m.y).slice(0,4),10)/10)*10; }
 
 /* =====================================================
@@ -243,8 +243,36 @@ function entryGenres(e){
 }
 function genreChipsHtml(genreIds){
   return genreIds.map(genreById).filter(Boolean).map(g =>
-    `<span class="m-genre-chip" style="background:${g.color}26; color:${g.color};">${iconHtml(g.icon)} ${escapeHtml(g.label)}</span>`
+    `<span class="m-genre-chip">${iconHtml(g.icon)}${escapeHtml(g.label)}</span>`
   ).join('');
+}
+// Gêneros como texto discreto ("Drama · Romance") nas listas
+// Gêneros nas listas: ícone + nome, discretos; com 3 ou mais, só os ícones
+function genreTextHtml(genreIds){
+  const gs = genreIds.map(genreById).filter(Boolean);
+  if(!gs.length) return '';
+  const compact = gs.length > 2;
+  return `<div class="m-genres-text${compact ? ' compact' : ''}">${gs.map(g =>
+    `<span title="${escapeHtml(g.label)}">${iconHtml(g.icon)}${compact ? '' : escapeHtml(g.label)}</span>`).join('')}</div>`;
+}
+// Coluna da direita nos cards: média grande + uma barrinha de cada um
+function scoreColHtml(media, p, j){
+  const has = v => v !== null && v !== undefined && !isNaN(v);
+  return `<div class="m-score${media === 10 ? ' perfect' : ''}${has(media) ? '' : ' empty'}">
+    <strong>${has(media) ? formatNum(media) : '—'}</strong>
+    <span class="m-score-bars" aria-hidden="true"><i class="p" style="--v:${has(p) ? p*10 : 0}%"></i><i class="j" style="--v:${has(j) ? j*10 : 0}%"></i></span>
+  </div>`;
+}
+// "há 3 dias", "há 2 meses"…
+const relFmt = new Intl.RelativeTimeFormat('pt-BR', { numeric:'auto' });
+function relTime(ts){
+  if(!ts) return '';
+  const diff = (ts - Date.now()) / 1000;
+  const units = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400]];
+  for(const [u, sec] of units){
+    if(Math.abs(diff) >= sec) return relFmt.format(Math.round(diff / sec), u);
+  }
+  return 'hoje';
 }
 
 // Fábrica de dropdown de categoria (usado como seletor em modais e como
@@ -278,25 +306,17 @@ function createGenreDropdown(mountEl, opts){
     const opt = document.createElement('div');
     opt.className = 'gd-option';
     opt.dataset.genre = g.id;
-    opt.innerHTML = `<span class="gd-dot" style="background:${g.color}"></span>${iconHtml(g.icon)} ${escapeHtml(g.label)}`;
+    opt.innerHTML = `<span class="gd-name">${iconHtml(g.icon)}${escapeHtml(g.label)}</span>${iconHtml('check', 'gd-check')}`;
     menu.appendChild(opt);
   });
+  allOpt.innerHTML = `${escapeHtml(allLabel)}${iconHtml('check', 'gd-check')}`;
   function setValue(v){
     value = v || null;
     const g = genreById(value);
-    labelEl.innerHTML = g ? (iconHtml(g.icon) + ' ' + escapeHtml(g.label)) : (iconHtml('layout-grid') + ' ' + escapeHtml(buttonLabel));
-    labelEl.style.color = g ? g.color : '';
+    labelEl.innerHTML = g ? iconHtml(g.icon) + escapeHtml(g.label) : escapeHtml(buttonLabel);
+    root.classList.toggle('has-value', !!g);
     [...menu.children].forEach(opt=>{
-      const active = (opt.dataset.genre || '') === (value || '');
-      opt.classList.toggle('active', active);
-      const og = genreById(opt.dataset.genre);
-      if(active && og){
-        opt.style.background = og.color + '29';
-        opt.style.color = og.color;
-      } else {
-        opt.style.background = '';
-        opt.style.color = '';
-      }
+      opt.classList.toggle('active', (opt.dataset.genre || '') === (value || ''));
     });
   }
   [...menu.children].forEach(opt=>{
@@ -320,75 +340,34 @@ function createGenreDropdown(mountEl, opts){
 // adicionar/editar filme, pra poder marcar mais de um gênero (ex: Comédia
 // + Romance). O menu fica aberto entre um clique e outro pra dar pra
 // marcar vários de uma vez; fecha só ao clicar fora ou no botão.
-function createGenreMultiPicker(mountEl, opts){
-  const { emptyLabel } = opts;
-  mountEl.innerHTML = `
-    <div class="genre-dropdown">
-      <button type="button" class="genre-dropdown-btn">
-        <span class="gd-label">${escapeHtml(emptyLabel)}</span>
-        <span class="gd-arrow">▾</span>
-      </button>
-      <div class="genre-dropdown-menu"></div>
-    </div>`;
-  const root = mountEl.querySelector('.genre-dropdown');
-  const btn = root.querySelector('.genre-dropdown-btn');
-  const labelEl = root.querySelector('.gd-label');
-  const menu = root.querySelector('.genre-dropdown-menu');
+function createGenreMultiPicker(mountEl){
+  // Botões com ícone, de toque direto (sem menu). Marca quantos quiser.
+  mountEl.innerHTML = '<div class="genre-picker"></div>';
+  const wrap = mountEl.firstElementChild;
   let values = [];
-
   MOVIE_GENRES.forEach(g=>{
-    const opt = document.createElement('div');
-    opt.className = 'gd-option';
-    opt.dataset.genre = g.id;
-    opt.innerHTML = `<span class="gd-dot" style="background:${g.color}"></span>${iconHtml(g.icon)} ${escapeHtml(g.label)}`;
-    menu.appendChild(opt);
-  });
-
-  function refresh(){
-    const genres = values.map(genreById).filter(Boolean);
-    if(!genres.length){
-      labelEl.textContent = emptyLabel;
-      labelEl.style.color = '';
-    } else if(genres.length === 1){
-      labelEl.innerHTML = iconHtml(genres[0].icon) + ' ' + escapeHtml(genres[0].label);
-      labelEl.style.color = genres[0].color;
-    } else {
-      labelEl.innerHTML = genres.map(g=>iconHtml(g.icon)).join(' ') + ' ' + genres.length + ' categorias';
-      labelEl.style.color = genres[0].color;
-    }
-    [...menu.children].forEach(opt=>{
-      const active = values.includes(opt.dataset.genre);
-      opt.classList.toggle('active', active);
-      const og = genreById(opt.dataset.genre);
-      if(active && og){
-        opt.style.background = og.color + '29';
-        opt.style.color = og.color;
-      } else {
-        opt.style.background = '';
-        opt.style.color = '';
-      }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'genre-pick';
+    b.dataset.genre = g.id;
+    b.innerHTML = `${iconHtml(g.icon)}<span>${escapeHtml(g.label)}</span>`;
+    b.addEventListener('click', ()=>{
+      const id = g.id;
+      values = values.includes(id) ? values.filter(v => v !== id) : values.concat(id);
+      refresh();
+      playClick();
+      if(navigator.vibrate) navigator.vibrate(6);
     });
+    wrap.appendChild(b);
+  });
+  function refresh(){
+    [...wrap.children].forEach(b => b.classList.toggle('active', values.includes(b.dataset.genre)));
   }
   function setValues(arr){
     values = Array.isArray(arr) ? arr.filter(Boolean) : [];
     refresh();
   }
-  [...menu.children].forEach(opt=>{
-    opt.addEventListener('click', (ev)=>{
-      ev.stopPropagation();
-      const id = opt.dataset.genre;
-      if(values.includes(id)) values = values.filter(v => v !== id);
-      else values.push(id);
-      refresh();
-    });
-  });
-  btn.addEventListener('click', (ev)=>{
-    ev.stopPropagation();
-    document.querySelectorAll('.genre-dropdown.open').forEach(d=>{ if(d!==root) d.classList.remove('open'); });
-    root.classList.toggle('open');
-  });
-  setValues([]);
-  return { setValues, getValues: ()=>values.slice(), close: ()=> root.classList.remove('open') };
+  return { setValues, getValues: ()=> values.slice(), close: ()=>{} };
 }
 
 // Dropdown simples de opções (ex: ordenação), com o mesmo visual do de
@@ -574,6 +553,62 @@ function mapTmdbGenres(ids){
   return [...new Set((ids || []).map(id => TMDB_GENRE_MAP[id]).filter(Boolean))];
 }
 
+// Sinopse curta: só o enredo. Tira frases "sobre o filme" (quem dirige,
+// quem atua, prêmios…) e corta em até ~2 frases.
+const ABOUT_FILM_RE = /(é|foi) (um|uma) (filme|longa|curta|comédia|drama|animação|thriller|documentário|musical|filme)|dirigid[oa] por|estrelad[oa] por|protagonizad[oa] por|escrit[oa] e dirigid|roteiro de|atua(m|ção|ções)|interpreta(do|da|m)? por|no papel de|elenco|bilheteria|indicad[oa]s? ao|vencedor(a)? d[oe]|premiad[oa]|aclamad[oa]|magistral|com (direção|atuações)|longa-metragem/i;
+function shortSynopsis(text, max){
+  max = max || 240;
+  let t = String(text || '').replace(/\s+/g, ' ').trim();
+  if(!t) return '';
+  const sentences = (t.match(/[^.!?…]+(?:[.!?…]+["”’»)]*|$)/g) || [t]).map(x => x.trim()).filter(Boolean);
+  const plot = sentences.filter(x => !ABOUT_FILM_RE.test(x));
+  if(!plot.length) return '';
+  let out = '';
+  for(const x of plot){
+    if(out && (out + ' ' + x).length > max) break;
+    out = out ? out + ' ' + x : x;
+  }
+  if(out.length > max + 60) out = out.slice(0, max).replace(/[\s,;:]+\S*$/, '') + '…';
+  return out;
+}
+
+// Escolhe o resultado certo da busca (antes ia sempre o primeiro, e às
+// vezes vinha outro filme). Nome igual e ano batendo valem mais.
+function normTmdb(t){ return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+// Compara sem artigo no começo ("A Odisseia" = "Odisseia", "The Batman" = "Batman")
+function cmpTitle(t){ return normTmdb(t).replace(/^(a|o|as|os|um|uma|the|an|el|la|los|las|le|les)\s+/, ''); }
+function bestTmdbMatch(results, title, year){
+  const want = cmpTitle(title);
+  const list = (results || []).slice(0, 12);
+  const isExact = r => [cmpTitle(r.title), cmpTitle(r.original_title)].includes(want);
+  let best = null, bestScore = -1;
+  list.forEach((r, i)=>{
+    const names = [cmpTitle(r.title), cmpTitle(r.original_title)];
+    const y = parseInt(tmdbYear(r), 10);
+    let score = 0;
+    if(names.includes(want)) score += 4;
+    else if(names.some(n => n && (n.startsWith(want) || want.startsWith(n)))) score += 1.5;
+    if(year && y){
+      const d = Math.abs(y - parseInt(year, 10));
+      score += d === 0 ? 2.5 : d === 1 ? 1.5 : 0;
+    }
+    if(r.poster_path) score += .4;
+    // Sem ano pra desempatar, o filme mais conhecido pesa bem mais
+    score += Math.min(year ? 1 : 2.5, Math.log10(1 + (r.vote_count || 0)) / (year ? 4 : 1.6));
+    score -= i * .05;
+    if(score > bestScore){ bestScore = score; best = r; }
+  });
+  if(!best) return null;
+  const exact = isExact(best);
+  let confident = exact || bestScore >= 4;
+  if(!year && exact){
+    // Sem ano: só confia se nenhum outro filme com o mesmo nome for mais conhecido
+    const rival = list.some(r => r !== best && isExact(r) && (r.vote_count || 0) >= (best.vote_count || 0) * .5);
+    if(rival) confident = false;
+  }
+  return { r: best, confident };
+}
+
 async function tmdbSearch(query, year){
   const params = { query, language:'pt-BR', region:'BR', include_adult:'false' };
   let json = await tmdbFetch('/search/movie', year ? { ...params, year } : params);
@@ -596,6 +631,28 @@ async function tmdbProviders(tmdbId){
   providersCache[tmdbId] = { at: Date.now(), data };
   try{ localStorage.setItem(PROVIDERS_CACHE_KEY, JSON.stringify(providersCache)); }catch(e){}
   return data;
+}
+
+// Detalhes extras do TMDB pra tela do filme (imagem larga, duração e
+// slogan). Guarda por 30 dias — isso quase nunca muda.
+const DETAILS_CACHE_KEY = 'cinema-pj-details';
+const DETAILS_TTL = 30 * 24 * 3600 * 1000;
+let detailsCache = {};
+try{ detailsCache = JSON.parse(localStorage.getItem(DETAILS_CACHE_KEY) || '{}'); }catch(e){ detailsCache = {}; }
+
+async function tmdbDetails(tmdbId){
+  const hit = detailsCache[tmdbId];
+  if(hit && Date.now() - hit.at < DETAILS_TTL) return hit.data;
+  const r = await tmdbFetch(`/movie/${tmdbId}`, { language:'pt-BR' });
+  const data = { backdrop: r.backdrop_path || null, runtime: r.runtime || null, tagline: r.tagline || null };
+  detailsCache[tmdbId] = { at: Date.now(), data };
+  try{ localStorage.setItem(DETAILS_CACHE_KEY, JSON.stringify(detailsCache)); }catch(e){}
+  return data;
+}
+function formatRuntime(min){
+  if(!min) return '';
+  const h = Math.floor(min / 60), m = min % 60;
+  return h ? `${h}h${m ? ' ' + String(m).padStart(2, '0') + 'min' : ''}` : `${m}min`;
 }
 
 // Descobre o id do TMDB de um filme (direto, se já tiver; senão pela busca
@@ -665,6 +722,7 @@ function providersHtml(data){
    visual padrão.
 ===================================================== */
 const posterColorCache = new Map();
+const posterColorDone = new Map(); // cores já calculadas (dá pra usar na hora)
 
 function posterColor(src){
   if(!src) return Promise.resolve(null);
@@ -709,6 +767,7 @@ function posterColor(src){
     img.src = src;
   });
   posterColorCache.set(src, job);
+  job.then(c => posterColorDone.set(src, c));
   return job;
 }
 
@@ -731,14 +790,16 @@ function applyTint(el, src){
   if(!el) return;
   const token = (el._tintToken = {});
   if(!src){ clearTint(el); return; }
-  posterColor(src).then(c=>{
+  const paint = c => {
     if(el._tintToken !== token) return;
     if(!c){ clearTint(el); return; }
     el.style.setProperty('--tint', c.accent);
     el.style.setProperty('--tint-deep', c.deep);
     el.style.setProperty('--tint-glow', c.glow);
     el.classList.add('tinted');
-  });
+  };
+  if(posterColorDone.has(src)) paint(posterColorDone.get(src));
+  else posterColor(src).then(paint);
 }
 function clearTint(el){
   el.classList.remove('tinted');
@@ -938,23 +999,28 @@ async function getMovieInfo(movie){
   // cache pra sempre, senão o filme nunca mais mostra isso depois de um
   // primeiro tropeço (rede lenta, página errada casada na Wikipédia, etc).
   const cached = wikiCache[movie.id];
+  // Título com ano grudado ("Soul - 2020", "Duna (2021)"): separa os dois
+  const tailYear = String(movie.t || '').match(/\s*(?:[-–]|\(|\[)\s*((?:19|20)\d{2})\s*[)\]]?\s*$/);
+  const cleanTitle = tailYear && tailYear.index > 0 ? movie.t.slice(0, tailYear.index).trim() : movie.t;
   const yearMatch = String(movie.y || '').match(/\d{4}/);
-  const searchYear = yearMatch ? yearMatch[0] : '';
+  const searchYear = yearMatch ? yearMatch[0] : (tailYear && tailYear.index > 0 ? tailYear[1] : '');
 
   // Com o TMDB ativado ele tem prioridade (capa oficial, sinopse em PT e o
   // id pra "onde assistir"). Resultados antigos da Wikipédia no cache são
   // trocados na primeira vez que o filme aparece.
   if(tmdbEnabled()){
-    if(cached && cached.source === 'tmdb' && (!movie.tmdbId || cached.tmdbId === movie.tmdbId)) return cached;
+    if(cached && cached.source === 'tmdb' && cached.v === 3 && (!movie.tmdbId || cached.tmdbId === movie.tmdbId)) return cached;
     try{
-      let r = null;
+      let r = null, confident = true;
       if(movie.tmdbId){
         r = await tmdbFetch(`/movie/${movie.tmdbId}`, { language:'pt-BR' });
       } else {
-        r = (await tmdbSearch(movie.t, searchYear))[0] || null;
+        const m = bestTmdbMatch(await tmdbSearch(cleanTitle, searchYear), cleanTitle, searchYear);
+        if(m){ r = m.r; confident = m.confident; }
       }
       if(r){
         const info = {
+          v: 3,
           found: true,
           source: 'tmdb',
           title: r.title,
@@ -962,6 +1028,8 @@ async function getMovieInfo(movie){
           image: tmdbPoster(r.poster_path),
           tmdbId: r.id,
           year: tmdbYear(r),
+          genres: mapTmdbGenres(r.genre_ids || (r.genres || []).map(g => g.id)),
+          confident,
           lang: 'tmdb',
         };
         wikiCache[movie.id] = info;
@@ -1008,69 +1076,244 @@ function lazyLoadPoster(wrapEl, movieLike, imgClass){
 }
 
 /* =====================================================
-   Desenho da roleta
+   ROLETA DE PÔSTERES — componente único das duas roletas.
+   Uma fileira de capas passa pela moldura central e vai
+   desacelerando até parar no sorteado. O do meio fica em
+   destaque e os vizinhos diminuem conforme se afastam.
+   Dá pra arrastar com o dedo pra espiar; um arremesso
+   forte gira de verdade. Tudo com transform/opacity.
 ===================================================== */
-const canvas = document.getElementById('wheelCanvas');
-const ctx = canvas.getContext('2d');
-const wheelWrap = document.getElementById('wheelWrap');
-const wheelHalo = document.getElementById('wheelHalo');
 const N = MOVIES.length;
-const segAngle = (Math.PI*2)/N;
 
-const COLOR_A = '#4c1d95';
-const COLOR_B = '#831859';
+function createReel(root, opts){
+  root.innerHTML = `
+    <div class="reel-glow"></div>
+    <div class="reel-window"><div class="reel-strip"></div></div>
+    <div class="reel-frame"><span></span></div>`;
+  const win = root.querySelector('.reel-window');
+  const strip = root.querySelector('.reel-strip');
+  let items = [], cells = [], x = 0, cellW = 140, raf = null, busy = false;
+  let lastTickIdx = null, lastTickAt = 0;
 
-function drawWheel(){
-  const size = wheelWrap.clientWidth || 340;
-  if(!size) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = size*dpr;
-  canvas.height = size*dpr;
-  canvas.style.width = size+'px';
-  canvas.style.height = size+'px';
-  ctx.setTransform(dpr,0,0,dpr,0,0);
-  const r = size/2;
-  ctx.clearRect(0,0,size,size);
+  function measure(){
+    const first = cells[0];
+    if(first && first.offsetWidth) cellW = first.offsetWidth;
+  }
+  function offsetFor(i){ return win.clientWidth / 2 - (i * cellW + cellW / 2); }
+  function centerIndex(){ return Math.round((win.clientWidth / 2 - x - cellW / 2) / cellW); }
 
-  for(let i=0;i<N;i++){
-    const start = -Math.PI/2 + i*segAngle;
-    const end = start + segAngle;
-    ctx.beginPath();
-    ctx.moveTo(r,r);
-    ctx.arc(r,r,r,start,end);
-    ctx.closePath();
-    ctx.fillStyle = i%2===0 ? COLOR_A : COLOR_B;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,204,77,0.3)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.save();
-    ctx.translate(r,r);
-    ctx.rotate(start + segAngle/2);
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#f5f2ff';
-    ctx.font = '600 ' + Math.max(9, r*0.052) + 'px Space Grotesk, sans-serif';
-    const label = "'" + MOVIES[i].y.slice(-2);
-    ctx.fillText(label, r*0.92, 0);
-    ctx.restore();
+  function paint(){
+    strip.style.transform = `translate3d(${x}px,0,0)`;
+    const mid = win.clientWidth / 2;
+    for(let i = 0; i < cells.length; i++){
+      const c = i * cellW + cellW / 2 + x;
+      const d = Math.abs(c - mid) / cellW;
+      if(d > 3.2){ cells[i].style.opacity = '0'; continue; }
+      const dd = Math.min(d, 2.6);
+      cells[i].style.transform = `scale(${(1 - dd * .15).toFixed(4)})`;
+      cells[i].style.opacity = (1 - Math.min(d, 2.6) * .3).toFixed(3);
+    }
+    const idx = centerIndex();
+    if(busy && idx !== lastTickIdx){
+      lastTickIdx = idx;
+      const now = performance.now();
+      if(now - lastTickAt > 45){ lastTickAt = now; playTick(); }
+    }
   }
 
-  ctx.beginPath();
-  ctx.arc(r,r,r-1,0,Math.PI*2);
-  ctx.strokeStyle = 'rgba(255,204,77,0.55)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  function build(list){
+    items = list;
+    strip.innerHTML = '';
+    cells = list.map(item=>{
+      const cell = document.createElement('div');
+      cell.className = 'reel-cell';
+      const badge = opts.badgeOf ? opts.badgeOf(item) : '';
+      cell.innerHTML = `
+        <div class="reel-poster">
+          <span class="reel-ph">${escapeHtml(opts.titleOf(item))}</span>
+        </div>
+        ${badge ? `<div class="reel-badge">${badge}</div>` : ''}`;
+      strip.appendChild(cell);
+      const posterEl = cell.querySelector('.reel-poster');
+      opts.posterOf(item).then(src=>{
+        if(src) posterEl.insertAdjacentHTML('beforeend', `<img src="${src}" alt="" draggable="false" onerror="this.remove()">`);
+      }).catch(()=>{});
+      return cell;
+    });
+    measure();
+  }
+
+  function setWinner(i){
+    root.classList.toggle('has-winner', i != null);
+    cells.forEach((c, k) => c.classList.toggle('winner', k === i));
+  }
+
+  // Fileira parada, com o item `center` na moldura
+  function idle(list, center, winner){
+    if(raf){ cancelAnimationFrame(raf); raf = null; }
+    busy = false;
+    build(list);
+    x = offsetFor(center);
+    paint();
+    setWinner(winner ? center : null);
+  }
+  function relayout(){
+    if(busy || !cells.length) return;
+    measure();
+    x = offsetFor(Math.max(0, Math.min(cells.length - 1, centerIndex())));
+    paint();
+  }
+
+  // Anima x até `to` (com passadinha e volta), devolve uma Promise
+  function animateTo(to, duration){
+    return new Promise(resolve=>{
+      if(duration < 50){ x = to; paint(); resolve(); return; }
+      const from = x;
+      const dir = Math.sign(to - from) || -1;
+      const over = to + dir * cellW * (.18 + Math.random() * .22); // passa um pouquinho
+      const t1 = duration * .86, t2 = duration - t1;
+      const start = performance.now();
+      const easeOut = t => 1 - Math.pow(1 - t, 4.2);
+      const easeInOut = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2;
+      const step = (now)=>{
+        const e = now - start;
+        if(e < t1) x = from + (over - from) * easeOut(e / t1);
+        else if(e < duration) x = over + (to - over) * easeInOut((e - t1) / t2);
+        else x = to;
+        paint();
+        if(e < duration) raf = requestAnimationFrame(step);
+        else { raf = null; resolve(); }
+      };
+      raf = requestAnimationFrame(step);
+    });
+  }
+
+  // Gira: começa pelas capas que já estão na tela e para no sorteado
+  async function spin(pool, picked, pickFiller){
+    if(busy) return null;
+    busy = true;
+    root.classList.add('spinning');
+    setWinner(null);
+    const cur = Math.max(0, Math.min(cells.length - 1, centerIndex()));
+    const lead = [];
+    for(let i = cur - 2; i <= cur + 2; i++) lead.push(items[i] || pickFiller());
+    const RUN = 26 + Math.floor(Math.random() * 6);
+    const middle = Array.from({ length: RUN }, pickFiller);
+    const tail = Array.from({ length: 4 }, pickFiller);
+    const list = lead.concat(middle, [picked], tail);
+    const winIndex = lead.length + RUN;
+    build(list);
+    x = offsetFor(2);
+    paint();
+    lastTickIdx = centerIndex();
+    await animateTo(offsetFor(winIndex), 5200);
+    busy = false;
+    root.classList.remove('spinning');
+    setWinner(winIndex);
+    return cells[winIndex];
+  }
+
+  // Arrastar com o dedo (ou mouse): espia a fileira; arremesso forte gira
+  let drag = null;
+  win.addEventListener('pointerdown', (e)=>{
+    if(busy || !cells.length || e.button > 0) return;
+    if(raf){ cancelAnimationFrame(raf); raf = null; }
+    drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x0: x, moved: false, hist: [[e.timeStamp, e.clientX]] };
+  });
+  win.addEventListener('pointermove', (e)=>{
+    if(!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+    if(!drag.moved){
+      if(Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 8){ drag = null; return; }
+      if(Math.abs(dx) < 6) return;
+      drag.moved = true;
+      root.classList.add('dragging');
+      try{ win.setPointerCapture(e.pointerId); }catch(err){}
+    }
+    const minX = offsetFor(cells.length - 1), maxX = offsetFor(0);
+    let nx = drag.x0 + dx;
+    if(nx > maxX) nx = maxX + (nx - maxX) * .35;
+    if(nx < minX) nx = minX + (nx - minX) * .35;
+    x = nx;
+    paint();
+    drag.hist.push([e.timeStamp, e.clientX]);
+    if(drag.hist.length > 6) drag.hist.shift();
+  });
+  const endDrag = (e)=>{
+    if(!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    root.classList.remove('dragging');
+    if(!d.moved) return;
+    const h = d.hist, a = h[0], b = h[h.length - 1];
+    const v = (b[1] - a[1]) / Math.max(1, b[0] - a[0]); // px/ms
+    if(Math.abs(v) > 1.1 && opts.onFling){ opts.onFling(); return; }
+    // encaixa no mais próximo, levando a inércia em conta
+    const target = Math.max(0, Math.min(cells.length - 1, Math.round((win.clientWidth / 2 - (x + v * 160) - cellW / 2) / cellW)));
+    const from = x, to = offsetFor(target), start = performance.now(), dur = 420;
+    const step = (now)=>{
+      const t = Math.min(1, (now - start) / dur);
+      x = from + (to - from) * (1 - Math.pow(1 - t, 3));
+      paint();
+      if(t < 1) raf = requestAnimationFrame(step); else raf = null;
+    };
+    raf = requestAnimationFrame(step);
+  };
+  win.addEventListener('pointerup', endDrag);
+  win.addEventListener('pointercancel', endDrag);
+  // toque num pôster de lado traz ele pro centro
+  win.addEventListener('click', (e)=>{
+    const cell = e.target.closest('.reel-cell');
+    if(!cell || busy) return;
+    const i = cells.indexOf(cell);
+    if(i < 0 || i === centerIndex()) return;
+    const from = x, to = offsetFor(i), start = performance.now();
+    const step = (now)=>{
+      const t = Math.min(1, (now - start) / 380);
+      x = from + (to - from) * (1 - Math.pow(1 - t, 3));
+      paint();
+      if(t < 1) raf = requestAnimationFrame(step); else raf = null;
+    };
+    raf = requestAnimationFrame(step);
+  });
+
+  if('ResizeObserver' in window) new ResizeObserver(relayout).observe(win);
+  else window.addEventListener('resize', relayout);
+
+  return { idle, spin, relayout, clearWinner: ()=> setWinner(null), isBusy: ()=> busy, hasItems: ()=> cells.length > 0, frame: root.querySelector('.reel-frame') };
 }
-drawWheel();
-window.addEventListener('resize', ()=>{ drawWheel(); });
+
+// Capa de um vencedor do Oscar (a enviada no Diário tem prioridade)
+function oscarPosterOf(m){
+  const linked = diario.find(e => e.oscarId === m.id && e.poster);
+  if(linked) return Promise.resolve(linked.poster);
+  return getMovieInfo(m).then(info => info && info.found && info.image ? info.image : null).catch(()=> null);
+}
+const oscarReel = createReel(document.getElementById('oscarReel'), {
+  titleOf: m => m.t,
+  posterOf: oscarPosterOf,
+  badgeOf: m => isWatched(m.id) ? iconHtml('check') : '',
+  onFling: ()=> spin(),
+});
+function renderOscarReelIdle(){
+  if(spinning) return;
+  const pool = MOVIES.slice().sort(()=> Math.random() - .5).slice(0, 13);
+  const center = 6;
+  let winner = false;
+  if(currentPick){
+    const k = pool.findIndex(m => m.id === currentPick.id);
+    if(k > -1) pool.splice(k, 1);
+    pool.splice(center, 0, currentPick);
+    winner = true;
+  }
+  oscarReel.idle(pool, center, winner);
+}
 
 /* =====================================================
    Confete no resultado
 ===================================================== */
-const CONFETTI_COLORS = ['#ffcc4d','#ff3fb0','#8b5cf6','#2fe6d1'];
-function burstConfetti(originEl){
+const CONFETTI_COLORS = ['#7976f0','#aeacff','#7fd3ac','#f2b84b','#f07ab4','#ffffff'];
+function burstConfetti(originEl, colors){
+  const palette = colors || CONFETTI_COLORS;
   const rect = originEl.getBoundingClientRect();
   const cx = rect.left + rect.width/2;
   const cy = rect.top + rect.height/2;
@@ -1081,7 +1324,7 @@ function burstConfetti(originEl){
     const dist = 90 + Math.random()*140;
     p.style.left = cx+'px';
     p.style.top = cy+'px';
-    p.style.background = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
+    p.style.background = palette[i % palette.length];
     p.style.setProperty('--dx', Math.cos(angle)*dist + 'px');
     p.style.setProperty('--dy', Math.sin(angle)*dist + 'px');
     p.style.setProperty('--rot', (Math.random()*520-260) + 'deg');
@@ -1104,7 +1347,7 @@ function flareBurst(originEl){
 (function initSplashParticles(){
   const container = document.getElementById('splashParticles');
   if(!container) return;
-  const colors = ['#ffcc4d', '#ff3fb0', '#2fe6d1', '#8b5cf6'];
+  const colors = ['#aeacff', '#7976f0', '#ffffff', '#7fd3ac'];
   for(let i=0;i<10;i++){
     const p = document.createElement('div');
     p.className = 'hero-particle';
@@ -1152,7 +1395,6 @@ function flareBurst(originEl){
 /* =====================================================
    Lógica de giro
 ===================================================== */
-let currentRotation = 0;
 let spinning = false;
 const spinBtn = document.getElementById('spinBtn');
 const resultCard = document.getElementById('resultCard');
@@ -1161,50 +1403,72 @@ const rTitle = document.getElementById('rTitle');
 const rTag = document.getElementById('rTag');
 const rActions = document.getElementById('rActions');
 const rMark = document.getElementById('rMark');
-const hubEl = document.querySelector('.hub');
 const onlyPendingToggle = document.getElementById('onlyPendingToggle');
 const pendingHint = document.getElementById('pendingHint');
+const THEME_CONFETTI = {
+  oscar: ['#f2b84b', '#ffd68a', '#fff3d6', '#ffffff', '#e0a43a'],
+  lista: ['#7976f0', '#aeacff', '#d9d8ff', '#ffffff', '#5f5ce3'],
+};
 
 let currentPick = null;
 
-function spin(){
-  if(spinning) return;
+async function spin(){
+  if(spinning || revealState) return;
   spinning = true;
   spinBtn.disabled = true;
   resultCard.classList.remove('show');
-  wheelHalo.classList.add('spinning');
-  scheduleTicks(4600);
 
   const notVetoed = m => !isVetoed('o:' + m.id);
   const pending = MOVIES.filter(m => !isWatched(m.id) && notVetoed(m));
   const usePending = onlyPendingToggle.checked && pending.length > 0;
   pendingHint.style.display = (onlyPendingToggle.checked && pending.length === 0) ? 'block' : 'none';
   const allowed = MOVIES.filter(notVetoed);
-  const pool = usePending ? pending : (allowed.length ? allowed : MOVIES);
+  let pool = usePending ? pending : (allowed.length ? allowed : MOVIES);
+
+  // Só nos nossos streamings: confere (com cache) e filtra
+  if(streamFilterOn('oscar')){
+    const label = spinBtn.innerHTML;
+    spinBtn.innerHTML = '<span class="stream-checking"></span> Conferindo…';
+    await ensureStreams(pool.map(oscarStreamEntry), (d, t)=> setStreamHint('oscar', `<span class="stream-checking"></span> Conferindo onde cada filme está… ${d}/${t}`));
+    spinBtn.innerHTML = label;
+    syncStreamToggles();
+    const onStreams = pool.filter(m => streamOk('o' + m.id));
+    if(!onStreams.length){
+      setStreamHint('oscar', 'Nenhum desses está nos seus streamings agora.');
+      spinning = false; spinBtn.disabled = false;
+      return;
+    }
+    pool = onStreams;
+  }
+
   const picked = pool[Math.floor(Math.random()*pool.length)];
   const targetIndex = MOVIES.findIndex(m => m.id === picked.id);
 
-  const segCenterDeg = (targetIndex*segAngle + segAngle/2) * (180/Math.PI);
-  const targetMod = ((360 - segCenterDeg) % 360 + 360) % 360;
-  const extraSpins = 7 + Math.floor(Math.random()*3); // 7-9 voltas
-  const curMod = ((currentRotation % 360) + 360) % 360;
-  const delta = ((targetMod - curMod) + 360) % 360;
-  currentRotation = currentRotation + extraSpins*360 + delta;
-
-  wheelWrap.style.transform = `rotate(${currentRotation}deg)`;
-
-  const onEnd = ()=>{
-    wheelWrap.removeEventListener('transitionend', onEnd);
-    spinning = false;
-    spinBtn.disabled = false;
-    wheelHalo.classList.remove('spinning');
-    showResult(targetIndex);
-    burstConfetti(hubEl);
-    flareBurst(hubEl);
-    playChime();
-    if(navigator.vibrate) navigator.vibrate([30,40,70]);
-  };
-  wheelWrap.addEventListener('transitionend', onEnd);
+  const winCell = await oscarReel.spin(pool, picked, ()=> pool[Math.floor(Math.random()*pool.length)]);
+  spinning = false;
+  spinBtn.disabled = false;
+  const m = MOVIES[targetIndex];
+  const done = isWatched(m.id);
+  const p = getRating(m.id, 'paulo'), j = getRating(m.id, 'julia');
+  const meta = [`<span>${iconHtml('trophy')} Melhor Filme</span>`];
+  if(done) meta.push(`<span>${iconHtml('check')} Vocês já viram${p != null || j != null ? ` · ${p ?? '—'} / ${j ?? '—'}` : ''}</span>`);
+  else meta.push(`<span>${iconHtml('sparkles')} Inédito pra vocês</span>`);
+  openReveal({
+    theme: 'oscar',
+    eyebrow: 'Oscar ' + m.y,
+    title: m.t,
+    metaHtml: meta.join(''),
+    src: revealSrcOf(winCell),
+    fromEl: winCell && winCell.querySelector('.reel-poster'),
+    lookup: m,
+    vetoKey: 'o:' + m.id,
+    onWatch: ()=>{
+      showResult(targetIndex);
+      setTimeout(()=> resultCard.scrollIntoView({ behavior:'smooth', block:'start' }), 260);
+    },
+    onLater: ()=>{ currentPick = null; oscarReel.clearWinner(); renderVetoUi(); },
+    onVeto: (who)=>{ addVeto(who, 'o:' + m.id, m.t); setTimeout(spin, 380); },
+  });
 }
 
 function showResult(idx, opts){
@@ -1244,7 +1508,8 @@ rMark.addEventListener('click', ()=>{
 const fabSpin = document.getElementById('fabSpin');
 // Roleta visível agora (Oscar ou "Nossa lista") — o botão gira a que está na tela
 function activeWheelArea(){
-  return document.querySelector(rouletteMode === 'watchlist' ? '#slotMachine' : '#oscarRouletteMode .wheel-area');
+  if(rouletteMode === 'duo') return null;
+  return document.getElementById(rouletteMode === 'watchlist' ? 'listReel' : 'oscarReel');
 }
 window.addEventListener('scroll', ()=>{
   const wheel = activeTab === 'roleta' ? activeWheelArea() : null;
@@ -1254,6 +1519,7 @@ window.addEventListener('scroll', ()=>{
 fabSpin.addEventListener('click', ()=>{
   playClick();
   const wheel = activeWheelArea();
+  if(!wheel) return;
   window.scrollTo({ top: Math.max(0, wheel.getBoundingClientRect().top + window.scrollY - 90), behavior:'smooth' });
   setTimeout(()=>{
     if(rouletteMode === 'watchlist') spinWatchlistWheel();
@@ -1282,7 +1548,6 @@ function updateDecadeChips(){
   [...decadeRow.children].forEach(chip=>{
     const on = chip.dataset.decade === activeDecade;
     chip.classList.toggle('active', on);
-    chip.style.background = on ? DECADE_COLORS[chip.dataset.decade] : '';
   });
 }
 
@@ -1311,11 +1576,10 @@ function renderGrid(){
     shown++;
     const p = getRating(m.id,'paulo');
     const j = getRating(m.id,'julia');
-    const chips = done ? `
-      <div class="m-ratings">
-        ${p!==null && p!==undefined ? `<span class="m-rate-chip p">P ${p}</span>` : ''}
-        ${j!==null && j!==undefined ? `<span class="m-rate-chip j">J ${j}</span>` : ''}
-      </div>` : '';
+    const pv = (p === null || p === undefined) ? null : Number(p);
+    const jv = (j === null || j === undefined) ? null : Number(j);
+    const both = [pv, jv].filter(v => v !== null && !isNaN(v));
+    const chips = done ? scoreColHtml(both.length ? both.reduce((a,b)=>a+b,0)/both.length : null, pv, jv) : '';
 
     const card = document.createElement('div');
     card.className = 'movie-card' + (done ? ' done' : '');
@@ -1323,7 +1587,7 @@ function renderGrid(){
       <div class="m-poster"><div class="skeleton-poster"></div></div>
       <div class="m-info">
         <div class="m-title">${escapeHtml(m.t)}</div>
-        <div class="m-sub"><span class="m-year" style="color:${DECADE_COLORS[decadeOf(m)]}">${m.y}</span>${done ? `<span class="m-done-tag">${iconHtml('check')} visto</span>` : ''}</div>
+        <div class="m-line">${m.y}${done ? `<span class="m-done-tag">${iconHtml('check')} Visto</span>` : ''}</div>
       </div>
       ${chips}
     `;
@@ -1342,6 +1606,7 @@ function renderGrid(){
 }
 
 function updateProgress(){
+  queueAchCheck();
   const count = watchedCount();
   document.getElementById('prog-count').textContent = count;
   document.getElementById('prog-total-num').textContent = N;
@@ -1395,10 +1660,8 @@ function renderMedia(movie){
     ? `<img class="r-poster" src="${customPoster}" alt="${escapeHtml(movie.t)}" loading="lazy" onerror="handlePosterError(this)">`
     : null;
 
-  applyTint(resultCard, customPoster);
   getMovieInfo(movie).then(info=>{
     if(!currentPick || currentPick.id !== movie.id) return;
-    applyTint(resultCard, customPoster || (info && info.found ? info.image : null));
 
     const finalPosterHtml = posterHtml || ((info && info.found && info.image)
       ? `<img class="r-poster" src="${info.image}" alt="${escapeHtml(movie.t)}" loading="lazy" onerror="handlePosterError(this)">`
@@ -1408,7 +1671,7 @@ function renderMedia(movie){
       wrap.innerHTML = `
         <div class="r-poster-wrap">${finalPosterHtml}</div>
         <div class="r-synopsis">
-          <p>${escapeHtml(truncate(info.extract, 340))}</p>
+          <p>${escapeHtml(shortSynopsis(info.extract) || truncate(info.extract, 240))}</p>
           <span class="r-wiki-credit">${info.source === 'tmdb' ? 'Sinopse via TMDB' : `Sinopse via Wikipédia (${info.lang === 'pt' ? 'PT' : 'EN'})`}</span>
         </div>`;
     } else {
@@ -1630,6 +1893,7 @@ function primaryGenreColor(e){
 }
 
 function renderDiario(){
+  queueAchCheck();
   if(diarioReorderMode){
     const sorted = sortDiario(diario, 'custom');
     diarioGrid.className = 'movie-grid';
@@ -1645,9 +1909,7 @@ function renderDiario(){
         <div class="m-info">
           <div class="m-title">${escapeHtml(e.title)}</div>
         </div>
-        <div class="m-ratings">
-          ${media!=null ? `<span class="m-media-badge">${formatNum(media)}</span>` : ''}
-        </div>
+        ${scoreColHtml(media, e.notaPaulo, e.notaJulia)}
       `;
       diarioGrid.appendChild(card);
       const posterEl = card.querySelector('.m-poster');
@@ -1667,13 +1929,12 @@ function renderDiario(){
     .filter(e => !q || e.title.toLowerCase().includes(q))
     .filter(e => !genreFilter || entryGenres(e).includes(genreFilter));
   const sorted = sortDiario(filtered, activeDiarioSort);
+  renderDiarioRecent(!q && !genreFilter);
   diarioGrid.className = diarioView === 'mural' ? 'diario-mural' : 'movie-grid';
   diarioGrid.innerHTML = '';
 
   sorted.forEach(e=>{
-    const genresHtml = genreChipsHtml(entryGenres(e));
     const media = computeMedia(e);
-    const color = primaryGenreColor(e);
     const card = document.createElement('div');
 
     const isPerfect = media === 10;
@@ -1683,7 +1944,7 @@ function renderDiario(){
       card.innerHTML = `
         <div class="mural-poster"><div class="skeleton-poster"></div></div>
         ${media!=null ? `<div class="mural-media-badge${isPerfect ? ' perfect' : ''}">${isPerfect ? iconHtml('star')+' ' : ''}${formatNum(media)}</div>` : ''}
-        <div class="mural-overlay">${color ? `<span class="mural-dot" style="background:${color}"></span>` : ''}${escapeHtml(e.title)}</div>
+        <div class="mural-overlay">${escapeHtml(e.title)}</div>
       `;
       card.addEventListener('click', ()=> openMovieView(e, 'diario', card));
       diarioGrid.appendChild(card);
@@ -1697,20 +1958,17 @@ function renderDiario(){
     }
 
     card.className = 'movie-card' + (isPerfect ? ' perfect-score' : '');
-    const whereHtml = e.where ? `<span class="m-where" title="${escapeHtml(e.where)}">${iconHtml(e.where === 'Cinema' ? 'clapperboard' : 'sofa')}</span>` : '';
+    const lineParts = [];
+    if(e.year) lineParts.push(escapeHtml(String(e.year)));
+    if(e.where) lineParts.push(`${iconHtml(e.where === 'Cinema' ? 'clapperboard' : 'sofa')}${e.where === 'Cinema' ? 'Cinema' : 'Em casa'}`);
     card.innerHTML = `
       <div class="m-poster">${e.poster ? '' : '<div class="skeleton-poster"></div>'}</div>
       <div class="m-info">
         <div class="m-title">${escapeHtml(e.title)}</div>
-        ${(whereHtml || genresHtml) ? `<div class="m-sub">${whereHtml}${genresHtml}</div>` : ''}
+        ${lineParts.length ? `<div class="m-line">${lineParts.map(x => `<span>${x}</span>`).join('')}</div>` : ''}
+        ${genreTextHtml(entryGenres(e))}
       </div>
-      <div class="m-ratings">
-        ${media!=null ? `<span class="m-media-badge${isPerfect ? ' perfect' : ''}">${isPerfect ? iconHtml('star')+' ' : ''}${formatNum(media)}</span>` : '<span class="m-media-badge empty">—</span>'}
-        <div class="m-rate-sub">
-          ${e.notaPaulo!=null ? `<span class="m-rate-chip p">P ${formatNum(e.notaPaulo)}</span>` : ''}
-          ${e.notaJulia!=null ? `<span class="m-rate-chip j">J ${formatNum(e.notaJulia)}</span>` : ''}
-        </div>
-      </div>
+      ${scoreColHtml(media, e.notaPaulo, e.notaJulia)}
     `;
     card.addEventListener('click', ()=> openMovieView(e, 'diario', card));
     diarioGrid.appendChild(card);
@@ -1724,6 +1982,70 @@ function renderDiario(){
 
   diarioEmpty.style.display = sorted.length===0 ? 'block' : 'none';
 }
+
+/* "Vistos por último": carrossel que encaixa no centro; os vizinhos
+   diminuem e apagam conforme se afastam do meio (só transform/opacity) */
+const diarioRecentBlock = document.getElementById('diarioRecentBlock');
+const diarioRecentRail = document.getElementById('diarioRecentRail');
+let recentRailKey = '';
+function renderDiarioRecent(show){
+  const list = show && diario.length >= 3 ? sortDiario(diario, 'recent').slice(0, 8) : [];
+  diarioRecentBlock.hidden = !list.length;
+  if(!list.length){ recentRailKey = ''; return; }
+  const key = list.map(e => [e.id, e.title, e.poster || '', computeMedia(e), e.addedAt].join('|')).join(';');
+  if(key === recentRailKey){ layoutRecentRail(); return; }
+  recentRailKey = key;
+  diarioRecentRail.innerHTML = '';
+  list.forEach(e=>{
+    const media = computeMedia(e);
+    const card = document.createElement('div');
+    card.className = 'recent-card';
+    card.innerHTML = `
+      <div class="recent-poster"><div class="skeleton-poster"></div></div>
+      <div class="recent-cap">
+        <div class="recent-title">${escapeHtml(e.title)}</div>
+        <div class="recent-sub">${media != null ? `<b class="${media === 10 ? 'perfect' : ''}">${formatNum(media)}</b>` : ''}<span>${relTime(e.addedAt)}</span></div>
+      </div>`;
+    card.addEventListener('click', ()=>{
+      // card de lado: primeiro traz pro centro; o do centro abre
+      if(parseFloat(card.style.getPropertyValue('--d') || '0') > .35){
+        diarioRecentRail.scrollTo({ left: card.offsetLeft + card.offsetWidth/2 - diarioRecentRail.clientWidth/2, behavior: 'smooth' });
+        return;
+      }
+      openMovieView(e, 'diario', card);
+    });
+    diarioRecentRail.appendChild(card);
+    const posterEl = card.querySelector('.recent-poster');
+    if(e.poster) posterEl.innerHTML = `<img src="${e.poster}" alt="${escapeHtml(e.title)}" loading="lazy">`;
+    else lazyLoadPoster(posterEl, lookupOf(e), '');
+  });
+  diarioRecentRail.scrollLeft = 0;
+  layoutRecentRail();
+}
+function layoutRecentRail(){
+  const first = diarioRecentRail.firstElementChild;
+  if(!first || diarioRecentBlock.hidden) return;
+  const pad = Math.max(0, (diarioRecentRail.clientWidth - first.offsetWidth) / 2);
+  diarioRecentRail.style.paddingLeft = pad + 'px';
+  diarioRecentRail.style.paddingRight = pad + 'px';
+  updateRecentRail();
+}
+let recentRailRAF = null;
+function updateRecentRail(){
+  recentRailRAF = null;
+  const mid = diarioRecentRail.scrollLeft + diarioRecentRail.clientWidth / 2;
+  [...diarioRecentRail.children].forEach(card=>{
+    const c = card.offsetLeft + card.offsetWidth / 2;
+    const d = Math.min(1, Math.abs(c - mid) / (card.offsetWidth * 1.05));
+    card.style.setProperty('--d', d.toFixed(3));
+  });
+}
+diarioRecentRail.addEventListener('scroll', ()=>{
+  if(!recentRailRAF) recentRailRAF = requestAnimationFrame(updateRecentRail);
+}, { passive: true });
+// recalcula quando o carrossel ganha largura (aba aberta, tela girada…)
+if('ResizeObserver' in window) new ResizeObserver(()=> layoutRecentRail()).observe(diarioRecentRail);
+else window.addEventListener('resize', layoutRecentRail);
 
 function finishDiarioReorder(orderedIds){
   const base = Date.now();
@@ -1755,6 +2077,7 @@ diarioReorderBtn.addEventListener('click', ()=>{
   document.getElementById('diarioSearchWrap').style.display = diarioReorderMode ? 'none' : '';
   document.querySelector('#panel-diario .toolbar-filters').style.visibility = diarioReorderMode ? 'hidden' : '';
   document.getElementById('diarioViewToggle').style.display = diarioReorderMode ? 'none' : '';
+  if(diarioReorderMode) diarioRecentBlock.hidden = true;
   renderDiario();
 });
 
@@ -1816,6 +2139,41 @@ const whereCinemaChip = document.getElementById('whereCinema');
 const whereCasaChip = document.getElementById('whereCasa');
 const diarioRatePaulo = document.getElementById('diarioRatePaulo');
 const diarioRateJulia = document.getElementById('diarioRateJulia');
+
+/* Nota com arraste: o controle desliza de décimo em décimo (dá 9,6); o número
+   grande acompanha, o tom do clique sobe com a nota e o celular dá
+   um toquinho. Dá pra digitar direto no número também. */
+function setupRateSlider(card){
+  const num = card.querySelector('.rate-input');
+  const range = card.querySelector('.rate-range');
+  const clear = card.querySelector('.rate-clear');
+  let last = null;
+  const paint = ()=>{
+    const v = clampRating(num.value);
+    card.classList.toggle('empty', v == null);
+    range.value = v == null ? 0 : v;
+    card.style.setProperty('--pct', ((v == null ? 0 : v) * 10) + '%');
+  };
+  range.addEventListener('input', ()=>{
+    num.value = range.value;
+    paint();
+    if(range.value !== last){
+      last = range.value;
+      const v = parseFloat(range.value);
+      // Desliza de décimo em décimo (9,6); o toque mais forte marca os meios pontos
+      const half = Math.abs(v * 2 - Math.round(v * 2)) < .01;
+      playTone(420 + v * 60, .03, { type:'sine', vol: half ? .035 : .015 });
+      if(half && navigator.vibrate) navigator.vibrate(4);
+    }
+  });
+  range.addEventListener('pointerdown', ()=> card.classList.add('dragging'));
+  ['pointerup','pointercancel','blur','change'].forEach(ev => range.addEventListener(ev, ()=> card.classList.remove('dragging')));
+  num.addEventListener('input', paint);
+  clear.addEventListener('click', ()=>{ num.value = ''; last = null; paint(); playClick(); });
+  return paint;
+}
+const rateSliderPainters = [...document.querySelectorAll('#diarioModalOverlay .rate-card')].map(setupRateSlider);
+function syncRateSliders(){ rateSliderPainters.forEach(f => f()); }
 const diarioObsInput = document.getElementById('diarioObsInput');
 const diarioModalSave = document.getElementById('diarioModalSave');
 const diarioModalRemove = document.getElementById('diarioModalRemove');
@@ -1943,6 +2301,7 @@ function openDiarioModal(entry, prefill){
   diarioGenrePicker.setValues(entry ? entryGenres(entry) : ((prefill && prefill.genres) || []));
   diarioRatePaulo.value = (entry && entry.notaPaulo!=null) ? entry.notaPaulo : ((prefill && prefill.notaPaulo!=null) ? prefill.notaPaulo : '');
   diarioRateJulia.value = (entry && entry.notaJulia!=null) ? entry.notaJulia : ((prefill && prefill.notaJulia!=null) ? prefill.notaJulia : '');
+  syncRateSliders();
   diarioObsInput.value = entry ? (entry.obs || '') : '';
   diarioModalRemove.style.display = entry ? 'block' : 'none';
   diarioModalOverlay.classList.add('open');
@@ -2174,12 +2533,12 @@ const watchlistGenreFilter = createGenreDropdown(watchlistGenreFilterRow, {
 });
 
 function renderWatchlist(){
+  queueAchCheck();
   if(watchlistReorderMode){
     const sorted = [...watchlist].sort((a,b)=> (b.order ?? b.addedAt) - (a.order ?? a.addedAt));
     watchlistGrid.className = 'movie-grid';
     watchlistGrid.innerHTML = '';
     sorted.forEach(e=>{
-      const genresHtml = genreChipsHtml(entryGenres(e));
       const card = document.createElement('div');
       card.className = 'movie-card reorder-item';
       card.dataset.entryId = e.id;
@@ -2188,7 +2547,7 @@ function renderWatchlist(){
         <div class="m-poster">${e.poster ? '' : '<div class="skeleton-poster"></div>'}</div>
         <div class="m-info">
           <div class="m-title">${escapeHtml(e.title)}</div>
-          ${genresHtml ? `<div class="m-genres-inline">${genresHtml}</div>` : ''}
+          ${genreTextHtml(entryGenres(e))}
         </div>
       `;
       watchlistGrid.appendChild(card);
@@ -2212,8 +2571,6 @@ function renderWatchlist(){
   watchlistGrid.innerHTML = '';
 
   filtered.forEach(e=>{
-    const genresHtml = genreChipsHtml(entryGenres(e));
-    const color = primaryGenreColor(e);
     const card = document.createElement('div');
 
     if(watchlistView === 'mural'){
@@ -2223,8 +2580,7 @@ function renderWatchlist(){
         <div class="mural-poster"><div class="skeleton-poster"></div></div>
         ${hype ? `<div class="mural-hype">${hype}</div>` : ''}
         <div class="mural-overlay">
-          <div>${color ? `<span class="mural-dot" style="background:${color}"></span>` : ''}${escapeHtml(e.title)}</div>
-          ${genresHtml ? `<div class="mural-genres">${genresHtml}</div>` : ''}
+          <div>${escapeHtml(e.title)}</div>
         </div>
       `;
       card.addEventListener('click', ()=> openMovieView(e, 'watchlist', card));
@@ -2239,14 +2595,19 @@ function renderWatchlist(){
     }
 
     card.className = 'movie-card';
-    const hype = hypeHtml(e);
+    const hypers = [e.wantPaulo && 'Paulo', e.wantJulia && 'Julia'].filter(Boolean);
+    const lineParts = [];
+    if(e.year) lineParts.push(`<span>${escapeHtml(String(e.year))}</span>`);
+    if(hypers.length) lineParts.push(`<span class="m-hype">${iconHtml('flame')}${hypers.join(' e ')}</span>`);
     card.innerHTML = `
       <div class="m-poster">${e.poster ? '' : '<div class="skeleton-poster"></div>'}</div>
       <div class="m-info">
         <div class="m-title">${escapeHtml(e.title)}</div>
-        ${(genresHtml || hype) ? `<div class="m-sub">${hype}${genresHtml}</div>` : ''}
+        ${lineParts.length ? `<div class="m-line">${lineParts.join('')}</div>` : ''}
+        ${genreTextHtml(entryGenres(e))}
         ${e.description ? `<div class="m-desc">${escapeHtml(truncate(e.description, 90))}</div>` : ''}
       </div>
+      <span class="m-chev">${iconHtml('chevron-right')}</span>
     `;
     card.addEventListener('click', ()=> openMovieView(e, 'watchlist', card));
     watchlistGrid.appendChild(card);
@@ -2499,13 +2860,19 @@ const movieViewObsText = document.getElementById('movieViewObsText');
 const movieViewEditBtn = document.getElementById('movieViewEditBtn');
 const movieViewMarkWatchedBtn = document.getElementById('movieViewMarkWatchedBtn');
 
-const movieViewBackdrop = document.getElementById('movieViewBackdrop');
 const movieViewCard = movieViewOverlay.querySelector('.view-card');
 const movieViewOverviewSection = document.getElementById('movieViewOverviewSection');
 const movieViewOverviewText = document.getElementById('movieViewOverviewText');
 const movieViewProvidersSection = document.getElementById('movieViewProvidersSection');
 const movieViewProviders = document.getElementById('movieViewProviders');
 const movieViewEyebrow = document.getElementById('movieViewEyebrow');
+const movieViewTagline = document.getElementById('movieViewTagline');
+const movieViewMedia = document.getElementById('movieViewMedia');
+const movieViewBarPaulo = document.getElementById('movieViewBarPaulo');
+const movieViewBarJulia = document.getElementById('movieViewBarJulia');
+const movieViewScoreNote = document.getElementById('movieViewScoreNote');
+const movieViewHype = document.getElementById('movieViewHype');
+const movieViewOverviewMore = document.getElementById('movieViewOverviewMore');
 
 let viewingMovieEntry = null;
 let viewingMovieKind = null; // 'diario' | 'watchlist' | 'favorito'
@@ -2514,7 +2881,6 @@ function setMovieViewImage(src, title){
   movieViewPhoto.innerHTML = src
     ? `<img src="${src}" alt="${escapeHtml(title)}" onerror="handlePosterError(this)">`
     : posterPlaceholderHTML;
-  movieViewBackdrop.style.backgroundImage = src ? `url("${src}")` : '';
   applyTint(movieViewCard, src);
 }
 
@@ -2524,10 +2890,26 @@ function setMovieViewImage(src, title){
    grande) é animada só com transform/opacity via Web Animations — isso
    roda no compositor (GPU), sem redesenhar a página a cada quadro.
    A folha do filme sobe junto, também só com transform/opacity. */
-const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-const FLY_EASE = 'cubic-bezier(.22,.9,.24,1)';
-const FLY_OPEN_MS = 500;
-const FLY_CLOSE_MS = 400;
+// As animações são parte do app (pedido do Paulo e da Julia): ficam ligadas
+// mesmo com "reduzir movimento" no sistema. Pra desligar, é só trocar por
+// window.matchMedia('(prefers-reduced-motion: reduce)').
+const reducedMotionQuery = { matches: false };
+// Mola amortecida escrita como easing linear(): o movimento acelera,
+// passa um tiquinho do ponto e assenta — como iOS. Sem suporte, cai
+// numa curva parecida.
+function springEase(zeta, w, fallback){
+  try{ if(!CSS.supports('animation-timing-function', 'linear(0, 1)')) return fallback; }catch(e){ return fallback; }
+  const wd = w * Math.sqrt(1 - zeta * zeta);
+  const pts = [];
+  for(let i = 0; i <= 56; i++){
+    const t = i / 56;
+    const v = i === 56 ? 1 : 1 - Math.exp(-zeta * w * t) * (Math.cos(wd * t) + (zeta * w / wd) * Math.sin(wd * t));
+    pts.push(+v.toFixed(4));
+  }
+  return `linear(${pts.join(', ')})`;
+}
+const SPRING_OPEN = springEase(.76, 11.5, 'cubic-bezier(.22,1,.36,1)');
+const SPRING_CLOSE = springEase(.95, 10.5, 'cubic-bezier(.4,0,.2,1)');
 let viewOriginPoster = null;
 let flyCleanup = null; // conclui na hora uma animação em andamento
 
@@ -2544,54 +2926,139 @@ function finishFlight(){
 function sheetFromTransform(){
   return window.matchMedia('(min-width:640px)').matches ? 'translateY(14px) scale(.96)' : 'translateY(72px)';
 }
-// Cópia da capa posicionada (fixa) exatamente sobre `rect`
-function makeFlyClone(src, rect){
-  const img = document.createElement('img');
-  img.className = 'fly-poster';
-  img.alt = '';
-  img.decoding = 'sync';
-  img.src = src;
-  img.style.left = rect.left + 'px';
-  img.style.top = rect.top + 'px';
-  img.style.width = rect.width + 'px';
-  img.style.height = rect.height + 'px';
-  document.body.appendChild(img);
-  return img;
+/* Abrir/fechar o filme — "capa compartilhada".
+   A capa do card vira a capa do topo da página numa peça só: uma moldura
+   (o recorte 4:5 da página) e o pôster inteiro dentro dela, os dois
+   movidos só por transform. A cada quadro a conta é feita pra moldura
+   e pôster ficarem exatos, sem esticar a imagem. O degradê da página
+   vem junto, dentro da moldura. A página sobe inteira por baixo com um
+   fade. Nada de recorte animado (clip-path): só transform e opacity,
+   que o celular faz na placa de vídeo, liso. */
+function springSamples(zeta, w, n){
+  const wd = w * Math.sqrt(1 - zeta * zeta);
+  const out = [];
+  for(let i = 0; i <= n; i++){
+    const t = i / n;
+    out.push(i === n ? 1 : 1 - Math.exp(-zeta * w * t) * (Math.cos(wd * t) + (zeta * w / wd) * Math.sin(wd * t)));
+  }
+  return out;
 }
-// transform que faz um elemento que está em `to` aparecer em `from`
-function flipTransform(from, to){
-  return `translate3d(${from.left - to.left}px, ${from.top - to.top}px, 0) scale(${from.width / to.width}, ${from.height / to.height})`;
+const VIEW_OPEN_CURVE = springSamples(.9, 10, 36);
+const VIEW_CLOSE_CURVE = springSamples(1 - 1e-6, 11, 36);
+const VIEW_OPEN_MS = 620;
+const VIEW_CLOSE_MS = 460;
+const lerp = (a, b, p) => a + (b - a) * p;
+const lerpRect = (a, b, p) => ({ left: lerp(a.left, b.left, p), top: lerp(a.top, b.top, p), width: lerp(a.width, b.width, p), height: lerp(a.height, b.height, p) });
+
+// Monta a capa que voa, já no lugar e tamanho da capa da página
+function makeCoverFlyer(src, cover){
+  const fullH = cover.width * 1.5;
+  const crop = (fullH - cover.height) / 2;
+  const wrap = document.createElement('div');
+  wrap.className = 'fly-cover';
+  const radius = parseFloat(getComputedStyle(movieViewCard).borderTopLeftRadius) || 0;
+  Object.assign(wrap.style, { left: cover.left + 'px', top: cover.top + 'px', width: cover.width + 'px', height: cover.height + 'px', borderRadius: radius + 'px' });
+  const img = document.createElement('img');
+  img.alt = ''; img.decoding = 'sync'; img.src = src;
+  Object.assign(img.style, { top: -crop + 'px', width: cover.width + 'px', height: fullH + 'px' });
+  const fade = document.createElement('div');
+  fade.className = 'fly-fade';
+  const pageFade = movieViewCard.querySelector('.view-cover-fade');
+  if(pageFade) fade.style.backgroundImage = getComputedStyle(pageFade).backgroundImage;
+  wrap.append(img, fade);
+  document.body.appendChild(wrap);
+  // Pôster inteiro (2:3) quando a capa está no lugar final
+  const full = { left: cover.left, top: cover.top - crop, width: cover.width, height: fullH };
+  return { wrap, img, fade, full, crop };
+}
+// Quadros-chave da moldura e do pôster: de `poster` (card) até a capa da página.
+// `curve` dá o progresso em cada quadro (0 = no card, 1 = na página).
+function flyerFrames(f, cover, poster, curve){
+  const wrapK = [], imgK = [];
+  const n = curve.length - 1;
+  curve.forEach((p, i)=>{
+    const V = lerpRect(poster, cover, p);        // janela visível
+    const I = lerpRect(poster, f.full, p);       // pôster inteiro
+    const sx = V.width / cover.width, sy = V.height / cover.height;
+    wrapK.push({ offset: i / n, transform: `translate3d(${(V.left - cover.left).toFixed(2)}px, ${(V.top - cover.top).toFixed(2)}px, 0) scale(${sx.toFixed(5)}, ${sy.toFixed(5)})` });
+    const lx = (I.left - V.left) / sx, ly = (I.top - V.top) / sy;
+    const lw = I.width / sx, lh = I.height / sy;
+    imgK.push({ offset: i / n, transform: `translate3d(${lx.toFixed(2)}px, ${(ly + f.crop).toFixed(2)}px, 0) scale(${(lw / cover.width).toFixed(5)}, ${(lh / f.full.height).toFixed(5)})` });
+  });
+  return { wrapK, imgK };
+}
+
+// Palco do voo: a capa voa POR BAIXO do texto da página (o nome do filme
+// fica em cima da capa). Pra isso, durante o voo a folha fica sem fundo
+// e uma cópia lisa do fundo dela vai por baixo da capa; o escurecido da
+// tela também vira uma camada própria (o overlay em si não pode apagar,
+// senão apagaria a capa junto).
+function makeFlightStage(){
+  const dim = document.createElement('div');
+  dim.className = 'fly-dim';
+  const sheet = document.createElement('div');
+  sheet.className = 'fly-sheet';
+  const r = movieViewCard.getBoundingClientRect();
+  const cs = getComputedStyle(movieViewCard);
+  Object.assign(sheet.style, {
+    left: r.left + 'px', top: r.top + 'px', width: r.width + 'px',
+    height: Math.max(0, Math.min(r.bottom, window.innerHeight + 80) - r.top) + 'px',
+    backgroundColor: cs.backgroundColor, backgroundImage: cs.backgroundImage,
+    borderRadius: cs.borderRadius,
+  });
+  movieViewOverlay.insertBefore(sheet, movieViewOverlay.firstChild);
+  movieViewOverlay.insertBefore(dim, sheet);
+  movieViewOverlay.classList.add('flying');
+  movieViewCard.classList.add('flying');
+  return {
+    dim, sheet,
+    put(el){ movieViewOverlay.insertBefore(el, movieViewCard); },
+    remove(){
+      dim.remove(); sheet.remove();
+      movieViewOverlay.classList.remove('flying');
+      movieViewCard.classList.remove('flying');
+    },
+  };
 }
 
 function animateViewOpen(fromPoster, src){
   finishFlight();
-  const first = fromPoster.getBoundingClientRect();
-  // Abre já no estado final (sem a transição do CSS) pra medir onde a capa vai parar
+  const poster = fromPoster.getBoundingClientRect();
   movieViewOverlay.classList.add('no-anim', 'open');
-  const last = movieViewPhoto.getBoundingClientRect();
-  const clone = makeFlyClone(src, last);
+  movieViewCard.classList.add('cover-settled', 'calm');
+  const cover = movieViewPhoto.getBoundingClientRect();
+  const stage = makeFlightStage();
+  const f = makeCoverFlyer(src, cover);
+  stage.put(f.wrap);
+  const { wrapK, imgK } = flyerFrames(f, cover, poster, VIEW_OPEN_CURVE);
   movieViewPhoto.style.visibility = 'hidden';
   fromPoster.style.visibility = 'hidden';
 
+  const sheetIn = [{ opacity: 0, transform: 'translate3d(0, 34px, 0)' }, { opacity: 1, transform: 'none' }];
+  const sheetOpts = { duration: 520, delay: 70, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' };
   const anims = [
-    clone.animate(
-      [{ transform: flipTransform(first, last) }, { transform: 'none' }],
-      { duration: FLY_OPEN_MS, easing: FLY_EASE }
-    ),
-    movieViewOverlay.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }),
-    movieViewCard.animate(
-      [{ transform: sheetFromTransform(), opacity: 0 }, { transform: 'none', opacity: 1 }],
-      { duration: FLY_OPEN_MS - 60, easing: FLY_EASE }
-    ),
+    f.wrap.animate(wrapK, { duration: VIEW_OPEN_MS, easing: 'linear' }),
+    f.img.animate(imgK, { duration: VIEW_OPEN_MS, easing: 'linear' }),
+    f.fade.animate([{ opacity: 0 }, { opacity: 1 }], { duration: VIEW_OPEN_MS * .8, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'backwards' }),
+    stage.dim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'cubic-bezier(.2,.7,.3,1)' }),
+    movieViewCard.animate(sheetIn, sheetOpts),
+    stage.sheet.animate(sheetIn, sheetOpts),
   ];
   const done = ()=>{
     anims.forEach(a => a.cancel());
-    clone.remove();
+    f.wrap.remove();
+    stage.remove();
     movieViewPhoto.style.visibility = '';
     fromPoster.style.visibility = '';
     movieViewOverlay.classList.remove('no-anim');
   };
-  settleFlight(done, anims[0], FLY_OPEN_MS);
+  // Só troca a cópia pela capa de verdade quando a de verdade já está pintável
+  const realImg = movieViewPhoto.querySelector('img');
+  const ready = realImg && realImg.decode ? realImg.decode().catch(()=>{}) : Promise.resolve();
+  flyCleanup = done;
+  const end = ()=>{ if(flyCleanup === done){ flyCleanup = null; done(); } };
+  Promise.all([anims[0].finished.catch(()=>{}), ready]).then(end);
+  setTimeout(end, VIEW_OPEN_MS + 900);
 }
 
 // Termina a animação quando ela acabar — ou, por segurança, depois do
@@ -2603,56 +3070,80 @@ function settleFlight(done, anim, ms){
   setTimeout(end, ms + 250);
 }
 
+/* Fechar: o contrário. A página desce e some rápido; a capa volta pro
+   card perdendo o degradê no caminho. */
 function animateViewClose(back){
   finishFlight();
   const photoImg = movieViewPhoto.querySelector('img');
   const src = photoImg && photoImg.complete && photoImg.naturalWidth ? (photoImg.currentSrc || photoImg.src) : null;
   const canFly = src && back && back.isConnected && isOnScreen(back);
-  const first = movieViewPhoto.getBoundingClientRect();
-  const target = canFly ? back.getBoundingClientRect() : null;
-  const clone = canFly ? makeFlyClone(src, first) : null;
+  const dragged = movieViewCard.style.transform;
   movieViewOverlay.classList.add('no-anim');
+
+  let anims, flyer = null, stage = null;
   if(canFly){
+    const target = back.getBoundingClientRect();
+    const cover = movieViewPhoto.getBoundingClientRect();
+    // mede o fundo sem o deslocamento do arraste (ele é reaplicado na animação)
+    movieViewCard.style.transform = '';
+    stage = makeFlightStage();
+    movieViewCard.style.transform = dragged;
+    flyer = makeCoverFlyer(src, cover);
+    stage.put(flyer.wrap);
+    const { wrapK, imgK } = flyerFrames(flyer, cover, target, VIEW_CLOSE_CURVE.map(p => 1 - p));
     movieViewPhoto.style.visibility = 'hidden';
     back.style.visibility = 'hidden';
-  }
-
-  const anims = [
-    movieViewOverlay.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: 'ease-in', fill: 'forwards' }),
-    movieViewCard.animate(
-      [{ transform: 'none', opacity: 1 }, { transform: sheetFromTransform(), opacity: 0 }],
-      { duration: 280, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }
-    ),
-  ];
-  if(clone){
-    anims.unshift(clone.animate(
-      [{ transform: 'none' }, { transform: flipTransform(target, first) }],
-      { duration: FLY_CLOSE_MS, easing: FLY_EASE, fill: 'forwards' }
-    ));
+    // Arrastada pra baixo, a folha continua de onde o dedo largou
+    const sheetOut = [{ opacity: 1, transform: dragged || 'none' }, { opacity: 0, transform: `translate3d(0, ${dragged ? movieViewCard.offsetHeight * .4 : 30}px, 0)` }];
+    const sheetOpts = { duration: 220, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' };
+    if(dragged) stage.sheet.style.transform = dragged;
+    anims = [
+      flyer.wrap.animate(wrapK, { duration: VIEW_CLOSE_MS, easing: 'linear', fill: 'forwards' }),
+      flyer.img.animate(imgK, { duration: VIEW_CLOSE_MS, easing: 'linear', fill: 'forwards' }),
+      flyer.fade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: VIEW_CLOSE_MS * .6, easing: 'ease-out', fill: 'forwards' }),
+      movieViewCard.animate(sheetOut, sheetOpts),
+      stage.sheet.animate(sheetOut, sheetOpts),
+      stage.dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: VIEW_CLOSE_MS, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' }),
+    ];
+  } else {
+    // Sem card pra pousar: a folha desce (continuando o arraste, se houver)
+    const cardTo = dragged ? `translate3d(0, ${movieViewCard.offsetHeight}px, 0)` : sheetFromTransform();
+    anims = [
+      movieViewCard.animate(
+        [{ transform: dragged || 'none', opacity: 1 }, { transform: cardTo, opacity: dragged ? 1 : 0 }],
+        { duration: dragged ? 320 : 280, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }
+      ),
+      movieViewOverlay.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: 'ease-in', fill: 'forwards' }),
+    ];
   }
   const done = ()=>{
     movieViewOverlay.classList.remove('open');
     void movieViewOverlay.offsetWidth; // aplica o "fechado" antes de religar as transições do CSS
     anims.forEach(a => a.cancel());
-    if(clone) clone.remove();
+    if(flyer) flyer.wrap.remove();
+    if(stage) stage.remove();
     movieViewPhoto.style.visibility = '';
     if(canFly) back.style.visibility = '';
+    movieViewCard.style.transform = '';
+    movieViewCard.classList.remove('calm');
+    movieViewOverlay.style.backgroundColor = '';
     movieViewOverlay.classList.remove('no-anim');
   };
-  settleFlight(done, anims[0], clone ? FLY_CLOSE_MS : 280);
+  settleFlight(done, anims[0], canFly ? VIEW_CLOSE_MS : 320);
 }
 
 // Aquece a cor da capa assim que o dedo encosta no card (o clique vem
 // ~100ms depois), pra tela já abrir na cor certa sem repintar no meio.
 document.addEventListener('pointerdown', (ev)=>{
-  const poster = ev.target.closest && ev.target.closest('.movie-card, .mural-card, .fav-slot');
+  const poster = ev.target.closest && ev.target.closest('.movie-card, .mural-card, .fav-slot, .recent-card');
   const src = loadedImgSrc(originPosterOf(poster));
   if(src) posterColor(src);
 }, { passive: true });
 
 function originPosterOf(el){
   if(!el) return null;
-  return el.matches('.m-poster, .mural-poster, .fav-poster') ? el : el.querySelector('.m-poster, .mural-poster, .fav-poster');
+  const sel = '.m-poster, .mural-poster, .fav-poster, .recent-poster';
+  return el.matches(sel) ? el : el.querySelector(sel);
 }
 function loadedImgSrc(posterEl){
   const img = posterEl && posterEl.querySelector('img');
@@ -2670,7 +3161,6 @@ function openMovieView(entry, kind, originEl){
   viewOriginPoster = fromPoster;
 
   movieViewPhoto.innerHTML = '<div class="skeleton-poster"></div>';
-  movieViewBackdrop.style.backgroundImage = '';
   // A capa que já está carregada no card serve na hora (e é ela que "voa")
   const knownPoster = (kind === 'favorito' ? favoritePoster(entry) : entry.poster) || loadedImgSrc(fromPoster);
   if(knownPoster){
@@ -2698,34 +3188,35 @@ function openMovieView(entry, kind, originEl){
   movieViewGenres.style.display = genresHtml ? 'flex' : 'none';
 
   movieViewTitle.textContent = entry.title;
+  movieViewTagline.hidden = true;
+  movieViewTagline.textContent = '';
+  renderViewMeta(entry, kind, null);
 
-  const metaParts = [];
-  if(kind === 'diario' && entry.where){
-    const whereIcon = entry.where === 'Cinema' ? 'clapperboard' : 'sofa';
-    metaParts.push(`<span>${iconHtml(whereIcon)} ${escapeHtml(entry.where)}</span>`);
-  }
-  if(entry.year) metaParts.unshift(`<span>${escapeHtml(String(entry.year))}</span>`);
+  // Notas: anel com a média do casal + barra de cada um
+  movieViewCard.classList.remove('view-in');
   if(kind === 'diario'){
     const media = computeMedia(entry);
-    if(media != null) metaParts.push(`<span class="view-meta-media">${iconHtml('star')} ${formatNum(media)} de média</span>`);
-  }
-  if(kind === 'watchlist' && (entry.wantPaulo || entry.wantJulia)){
-    const who = [entry.wantPaulo && 'Paulo', entry.wantJulia && 'Julia'].filter(Boolean).join(' e ');
-    metaParts.push(`<span class="view-meta-hype">${iconHtml('flame')} ${who} ${entry.wantPaulo && entry.wantJulia ? 'querem' : 'quer'} muito</span>`);
-  }
-  movieViewMeta.innerHTML = metaParts.join('');
-  movieViewMeta.style.display = metaParts.length ? 'flex' : 'none';
-
-  if(kind === 'diario'){
-    movieViewRating.style.display = 'flex';
-    movieViewRatingPaulo.textContent = entry.notaPaulo!=null ? formatNum(entry.notaPaulo) : '—';
-    movieViewRatingJulia.textContent = entry.notaJulia!=null ? formatNum(entry.notaJulia) : '—';
+    const p = entry.notaPaulo, j = entry.notaJulia;
+    movieViewRating.style.display = 'grid';
+    movieViewRating.classList.toggle('perfect', media === 10);
+    movieViewMedia.textContent = media != null ? formatNum(media) : '—';
+    movieViewCard.style.setProperty('--ring-off', String(100 - (media != null ? media * 10 : 0)));
+    movieViewRatingPaulo.textContent = p != null ? formatNum(p) : '—';
+    movieViewRatingJulia.textContent = j != null ? formatNum(j) : '—';
+    movieViewBarPaulo.style.setProperty('--w', (p != null ? p * 10 : 0) + '%');
+    movieViewBarJulia.style.setProperty('--w', (j != null ? j * 10 : 0) + '%');
+    movieViewScoreNote.textContent = scoreNote(p, j, media);
   } else {
     movieViewRating.style.display = 'none';
   }
 
+  // Quem quer ver (lista "Quero ver")
+  const hypers = kind === 'watchlist' ? [entry.wantPaulo && 'Paulo', entry.wantJulia && 'Julia'].filter(Boolean) : [];
+  movieViewHype.hidden = !hypers.length;
+  movieViewHype.innerHTML = hypers.map(n => `<span>${iconHtml('flame')} ${n} quer muito</span>`).join('');
+
   const obsContent = kind === 'diario' ? entry.obs : entry.description;
-  movieViewObsTitle.textContent = { diario:'Nossa resenha', watchlist:'Sobre', favorito:'Por que é favorito' }[kind];
+  movieViewObsTitle.textContent = { diario:'Nossa resenha', watchlist:'Por que guardamos', favorito:'Por que é favorito' }[kind];
   if(obsContent){
     movieViewObsSection.style.display = 'block';
     movieViewObsText.textContent = obsContent;
@@ -2734,32 +3225,146 @@ function openMovieView(entry, kind, originEl){
   }
 
   // Sinopse oficial (do TMDB), quando não é o mesmo texto já mostrado acima
-  const overview = entry.overview && entry.overview !== obsContent ? entry.overview : '';
+  const overview = entry.overview && entry.overview !== obsContent ? shortSynopsis(entry.overview) : '';
   movieViewOverviewSection.style.display = overview ? 'block' : 'none';
   movieViewOverviewText.textContent = overview;
+  if(!entry.overview && tmdbEnabled()){
+    getMovieInfo(viewLookup(entry, kind)).then(info=>{
+      if(viewingMovieEntry !== entry || !info || info.source !== 'tmdb' || !info.extract) return;
+      const syn = shortSynopsis(info.extract);
+      if(!syn || syn === obsContent) return;
+      movieViewOverviewText.textContent = syn;
+      movieViewOverviewSection.style.display = 'block';
+      movieViewOverviewSection.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'ease-out' });
+    }).catch(()=>{});
+  }
+  movieViewOverviewText.classList.add('clamped');
+  movieViewOverviewMore.hidden = true;
 
   // Onde assistir: faz sentido pra quem ainda vai ver (watchlist) e pros favoritos
   if(tmdbEnabled() && (kind === 'watchlist' || kind === 'favorito')){
     movieViewProvidersSection.style.display = 'block';
-    const lookup = kind === 'favorito'
-      ? { id: entry.diarioId || entry.id, t: entry.title, y: entry.year || '', tmdbId: entry.tmdbId || null }
-      : lookupOf(entry);
-    renderProviders(movieViewProviders, lookup, movieViewProvidersSection);
+    renderProviders(movieViewProviders, viewLookup(entry, kind), movieViewProvidersSection);
   } else {
     movieViewProvidersSection.style.display = 'none';
     movieViewProviders._provToken = null;
   }
 
+  // Duração e slogan (TMDB): se já estão guardados entram junto com a
+  // página; senão chegam depois, com um fade
+  peekViewDetails(entry, kind);
+  loadViewDetails(entry, kind);
+
   movieViewMarkWatchedBtn.style.display = kind === 'watchlist' ? 'flex' : 'none';
 
+  movieViewOverlay.scrollTop = 0;
   const flySrc = loadedImgSrc(fromPoster);
-  if(flyEnabled() && fromPoster && flySrc && isOnScreen(fromPoster)){
-    animateViewOpen(fromPoster, flySrc);
+  const canFly = flyEnabled() && fromPoster && flySrc && isOnScreen(fromPoster);
+  const start = ()=>{
+    if(viewingMovieEntry !== entry) return;
+    if(canFly){
+      animateViewOpen(fromPoster, flySrc);
+      movieViewCard.classList.add('view-in');  // anel e barras enchem enquanto a capa pousa
+    } else {
+      finishFlight();
+      movieViewCard.classList.add('cover-settled');
+      movieViewCard.classList.remove('calm');
+      movieViewOverlay.classList.add('open');
+      requestAnimationFrame(()=>{
+        if(viewingMovieEntry !== entry) return;
+        void movieViewCard.offsetWidth;
+        movieViewCard.classList.add('view-in');
+      });
+    }
+    requestAnimationFrame(()=>{
+      movieViewOverviewMore.hidden = !(movieViewOverviewText.scrollHeight > movieViewOverviewText.clientHeight + 2);
+    });
+  };
+  // A cor da página sai da capa: espera ela (no máximo um instante) pra
+  // não trocar o fundo no meio da animação
+  const tintSrc = (movieViewPhoto.querySelector('img') || {}).getAttribute ? movieViewPhoto.querySelector('img').getAttribute('src') : null;
+  if(canFly && tintSrc && !posterColorDone.has(tintSrc)){
+    let started = false;
+    const go = ()=>{ if(!started){ started = true; start(); } };
+    posterColor(tintSrc).then(go);
+    setTimeout(go, 160);
   } else {
-    finishFlight();
-    movieViewOverlay.classList.add('open');
+    start();
   }
 }
+
+function viewLookup(entry, kind){
+  return kind === 'favorito'
+    ? { id: entry.diarioId || entry.id, t: entry.title, y: entry.year || '', tmdbId: entry.tmdbId || null }
+    : lookupOf(entry);
+}
+
+// Linha de informações: ano · duração · onde assistiram
+function renderViewMeta(entry, kind, details){
+  const parts = [];
+  if(entry.year) parts.push(`<span>${escapeHtml(String(entry.year))}</span>`);
+  if(details && details.runtime) parts.push(`<span>${formatRuntime(details.runtime)}</span>`);
+  if(kind === 'diario' && entry.where){
+    const whereIcon = entry.where === 'Cinema' ? 'clapperboard' : 'sofa';
+    parts.push(`<span>${iconHtml(whereIcon)} ${escapeHtml(entry.where === 'Cinema' ? 'No cinema' : 'Em casa')}</span>`);
+  }
+  movieViewMeta.innerHTML = parts.join('');
+  movieViewMeta.style.display = parts.length ? 'flex' : 'none';
+}
+
+// Uma frase sobre as notas dos dois
+function scoreNote(p, j, media){
+  if(media === 10) return 'Nota máxima dos dois. Clássico do casal.';
+  if(p == null || j == null){
+    if(p == null && j == null) return 'Ainda sem nota.';
+    return p == null ? 'Só a Julia deu nota.' : 'Só o Paulo deu nota.';
+  }
+  const diff = Math.abs(p - j);
+  if(diff < 0.05) return 'Mesma nota. Concordaram em tudo.';
+  if(diff <= 1) return 'Quase a mesma nota.';
+  return `${p > j ? 'Paulo' : 'Julia'} gostou mais (+${formatNum(diff)}).`;
+}
+
+function peekViewDetails(entry, kind){
+  if(!tmdbEnabled()) return;
+  const lookup = viewLookup(entry, kind);
+  const c = wikiCache[lookup.id];
+  const id = lookup.tmdbId || (c && c.source === 'tmdb' && c.tmdbId);
+  const hit = id && detailsCache[id];
+  if(!hit || Date.now() - hit.at >= DETAILS_TTL || !hit.data) return;
+  renderViewMeta(entry, kind, hit.data);
+  if(hit.data.tagline){
+    movieViewTagline.textContent = hit.data.tagline;
+    movieViewTagline.hidden = false;
+  }
+}
+
+async function loadViewDetails(entry, kind){
+  if(!tmdbEnabled()) return;
+  try{
+    const lookup = viewLookup(entry, kind);
+    let tmdbId = lookup.tmdbId;
+    if(!tmdbId){
+      const info = await getMovieInfo(lookup);
+      tmdbId = info && info.tmdbId;
+    }
+    if(!tmdbId || viewingMovieEntry !== entry) return;
+    const d = await tmdbDetails(tmdbId);
+    if(viewingMovieEntry !== entry || !d) return;
+    const fresh = d.tagline && movieViewTagline.hidden;
+    renderViewMeta(entry, kind, d);
+    if(d.tagline){
+      movieViewTagline.textContent = d.tagline;
+      movieViewTagline.hidden = false;
+      if(fresh) movieViewTagline.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, easing: 'ease-out' });
+    }
+  }catch(e){ /* sem detalhes extras, a tela continua completa */ }
+}
+
+movieViewOverviewMore.addEventListener('click', ()=>{
+  movieViewOverviewText.classList.remove('clamped');
+  movieViewOverviewMore.hidden = true;
+});
 // instant=true quando a tela fecha pra abrir outra (editar, mover pro Diário):
 // aí a capa não volta voando pro card.
 function closeMovieView(instant){
@@ -2794,6 +3399,94 @@ movieViewMarkWatchedBtn.addEventListener('click', ()=>{
   openDiarioModal(null, watchlistToDiarioPrefill(entry));
 });
 
+/* =====================================================
+   Folhas arrastáveis: no celular, puxar a janela pra baixo
+   (com ela rolada no topo) fecha. A folha segue o dedo; se
+   soltar antes do ponto, volta com uma molinha.
+===================================================== */
+const sheetDesktopQuery = window.matchMedia('(min-width:640px)');
+const SHEET_DRAG_IGNORE = 'input, textarea, select, .genre-dropdown-menu, .suggest-list, .drag-handle, canvas, .rating-chart';
+
+function dismissSheet(overlay, closeFn){
+  const card = overlay.querySelector('.modal-card');
+  const from = card.style.transform || 'none';
+  if(typeof card.animate !== 'function'){
+    closeFn(); card.style.transform = ''; overlay.style.backgroundColor = ''; return;
+  }
+  const anims = [
+    card.animate([{ transform: from }, { transform: `translate3d(0, ${card.offsetHeight + 40}px, 0)` }],
+      { duration: 280, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }),
+    overlay.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: 'ease-in', fill: 'forwards' }),
+  ];
+  let done = false;
+  const finish = ()=>{
+    if(done) return; done = true;
+    overlay.classList.add('no-anim');
+    closeFn();
+    void overlay.offsetWidth;
+    anims.forEach(a => a.cancel());
+    card.style.transform = '';
+    overlay.style.backgroundColor = '';
+    overlay.classList.remove('no-anim');
+  };
+  anims[0].finished.then(finish).catch(()=>{});
+  setTimeout(finish, 520);
+}
+
+function enableSheetDrag(overlay, onDismiss){
+  const card = overlay.querySelector('.modal-card');
+  if(!card) return;
+  let st = null, dy = 0, dragging = false, lastY = 0, lastT = 0, vel = 0;
+  card.addEventListener('touchstart', (e)=>{
+    st = null;
+    if(e.touches.length !== 1 || sheetDesktopQuery.matches) return;
+    if(e.target.closest(SHEET_DRAG_IGNORE)) return;
+    if(overlay.scrollTop > 2 || card.getAnimations && card.getAnimations().length) return;
+    const t = e.touches[0];
+    st = { x: t.clientX, y: t.clientY };
+    dy = 0; dragging = false; vel = 0; lastY = t.clientY; lastT = e.timeStamp;
+  }, { passive: true });
+  card.addEventListener('touchmove', (e)=>{
+    if(!st) return;
+    const t = e.touches[0];
+    const d = t.clientY - st.y, dx = t.clientX - st.x;
+    if(!dragging){
+      if(Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(d)){ st = null; return; }
+      if(d < -4 || overlay.scrollTop > 2){ st = null; return; }
+      if(d < 8) return;
+      dragging = true;
+      card.classList.add('sheet-dragging');
+    }
+    e.preventDefault();
+    dy = Math.max(0, d - 8);
+    const dt = e.timeStamp - lastT;
+    if(dt > 0) vel = vel * .4 + ((t.clientY - lastY) / dt) * .6;
+    lastY = t.clientY; lastT = e.timeStamp;
+    card.style.transform = `translate3d(0, ${dy}px, 0)`;
+    const fade = 1 - Math.min(1, dy / (card.offsetHeight || 600));
+    overlay.style.backgroundColor = `rgba(2,2,4,${(.78 * fade).toFixed(3)})`;
+  }, { passive: false });
+  const end = ()=>{
+    if(!st) return;
+    st = null;
+    if(!dragging) return;
+    dragging = false;
+    card.classList.remove('sheet-dragging');
+    if(dy > Math.min(150, card.offsetHeight * .28) || (vel > .5 && dy > 30)){
+      onDismiss();
+    } else {
+      const from = card.style.transform;
+      card.style.transform = '';
+      overlay.style.backgroundColor = '';
+      if(typeof card.animate === 'function'){
+        card.animate([{ transform: from }, { transform: 'none' }], { duration: 460, easing: 'cubic-bezier(.34,1.35,.64,1)' });
+      }
+    }
+  };
+  card.addEventListener('touchend', end);
+  card.addEventListener('touchcancel', end);
+}
+
 document.addEventListener('keydown', (e)=>{
   if(e.key !== 'Escape') return;
   if(diarioModalOverlay.classList.contains('open')) closeDiarioModal();
@@ -2817,10 +3510,16 @@ function setRouletteMode(mode){
   rouletteModeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
   oscarRouletteMode.hidden = mode !== 'oscar';
   watchlistRouletteMode.hidden = mode !== 'watchlist';
-  if(mode === 'watchlist'){
+  document.getElementById('duoRouletteMode').hidden = mode !== 'duo';
+  document.getElementById('rouletteModeSwitch').dataset.active = mode;
+  if(mode === 'duo'){
+    if(typeof renderDuo === 'function') try{ renderDuo(); }catch(e){}
+  } else if(mode === 'watchlist'){
     renderWatchlistRoulette();
+  } else if(!oscarReel.hasItems()){
+    renderOscarReelIdle();
   } else {
-    requestAnimationFrame(()=> drawWheel());
+    requestAnimationFrame(()=> oscarReel.relayout());
   }
 }
 rouletteModeBtns.forEach(b => b.addEventListener('click', ()=>{ playClick(); setRouletteMode(b.dataset.mode); }));
@@ -2834,8 +3533,6 @@ const wrGenreChipsEl = document.getElementById('wrGenreChips');
 const wrPoolHint = document.getElementById('wrPoolHint');
 const wrHasItems = document.getElementById('wrHasItems');
 const wrEmptyState = document.getElementById('wrEmptyState');
-const slotMachine = document.getElementById('slotMachine');
-const slotStrip = document.getElementById('slotStrip');
 const wrSpinBtn = document.getElementById('wrSpinBtn');
 const wrResultCard = document.getElementById('wrResultCard');
 const wrGenreTag = document.getElementById('wrGenreTag');
@@ -2853,30 +3550,25 @@ let wrCurrentPick = null;
 MOVIE_GENRES.forEach(g=>{
   const chip = document.createElement('div');
   chip.className = 'toggle-chip';
-  chip.innerHTML = iconHtml(g.icon) + ' ' + escapeHtml(g.label);
+  chip.innerHTML = iconHtml(g.icon) + escapeHtml(g.label);
   chip.dataset.genre = g.id;
   chip.addEventListener('click', ()=>{
     if(wrSelectedGenres.has(g.id)) wrSelectedGenres.delete(g.id);
     else wrSelectedGenres.add(g.id);
     chip.classList.toggle('active');
-    if(chip.classList.contains('active')){
-      chip.style.background = g.color + '29';
-      chip.style.borderColor = g.color;
-      chip.style.color = g.color;
-    } else {
-      chip.style.background = '';
-      chip.style.borderColor = '';
-      chip.style.color = '';
-    }
     renderWatchlistRoulette();
   });
   wrGenreChipsEl.appendChild(chip);
 });
 
-function getWatchlistPool(){
+function getWatchlistBasePool(){
   return watchlist
     .filter(e => !isVetoed('w:' + e.id))
     .filter(e => wrSelectedGenres.size === 0 || entryGenres(e).some(g => wrSelectedGenres.has(g)));
+}
+function getWatchlistPool(){
+  const base = getWatchlistBasePool();
+  return streamFilterOn('watchlist') ? base.filter(e => streamOk('w' + e.id)) : base;
 }
 
 // Fatias da roleta proporcionais ao peso (1 + um por quem "quer muito")
@@ -2891,7 +3583,18 @@ function wheelSegments(pool){
   });
 }
 
+let wrStreamToken = 0;
 function renderWatchlistRoulette(){
+  // Com o filtro de streaming, confere os que faltam e redesenha no fim
+  if(streamFilterOn('watchlist')){
+    const missing = getWatchlistBasePool().map(listStreamEntry).filter(e => !streamAvail.has(e.key));
+    if(missing.length){
+      const token = ++wrStreamToken;
+      ensureStreams(missing, (d, t)=>{
+        if(token === wrStreamToken) setStreamHint('watchlist', `<span class="stream-checking"></span> Conferindo onde cada filme está… ${d}/${t}`);
+      }).then(()=>{ if(token === wrStreamToken){ syncStreamToggles(); renderWatchlistRoulette(); } });
+    }
+  }
   wrPool = getWatchlistPool();
   const n = wrPool.length;
   const vetoed = watchlist.filter(e => isVetoed('w:' + e.id)).length;
@@ -2904,17 +3607,11 @@ function renderWatchlistRoulette(){
   const hasItems = wrPool.length > 0;
   wrHasItems.hidden = !hasItems;
   wrEmptyState.style.display = hasItems ? 'none' : 'block';
-  if(hasItems && !wrSpinning) renderSlotIdle();
+  wrEmptyState.textContent = streamFilterOn('watchlist') && getWatchlistBasePool().length
+    ? (streamPending.size ? 'Conferindo os streamings de cada filme…' : 'Nenhum filme da lista está nos seus streamings agora. Desligue o filtro pra sortear entre todos.')
+    : 'Nenhum filme guardado com esses gêneros ainda. Adiciona alguns na aba "Quero ver" primeiro.';
+  if(hasItems && !wrSpinning) renderListReelIdle();
 }
-
-/* -----------------------------------------------------
-   Caça-níquel de pôsteres: uma fileira de capas passa por
-   trás da moldura central e desacelera até parar no filme
-   sorteado. Quem tem "quer muito" aparece mais vezes na
-   fileira (e tem mais chance, pelo mesmo peso da sorte).
------------------------------------------------------ */
-let slotItems = [];      // filmes na fileira, na ordem
-let slotCenterIndex = 0; // qual célula está na moldura
 
 // Sorteio ponderado pelo "quer muito"
 function weightedPick(pool){
@@ -2924,122 +3621,67 @@ function weightedPick(pool){
   return seg.item;
 }
 
-function fillSlotPoster(cell, item){
-  const wrap = cell.querySelector('.slot-poster');
-  const show = (src)=>{
-    wrap.innerHTML = src
-      ? `<img src="${src}" alt="" draggable="false" onerror="this.remove()">`
-      : '';
-  };
-  if(item.poster){ show(item.poster); return; }
-  getMovieInfo(lookupOf(item))
-    .then(info => show(info && info.found && info.image ? info.image : null))
-    .catch(()=> show(null));
+function listPosterOf(item){
+  if(item.poster) return Promise.resolve(item.poster);
+  return getMovieInfo(lookupOf(item)).then(info => info && info.found && info.image ? info.image : null).catch(()=> null);
 }
-
-function buildSlotStrip(items){
-  slotItems = items;
-  slotStrip.innerHTML = '';
-  items.forEach(item=>{
-    const cell = document.createElement('div');
-    cell.className = 'slot-cell';
-    const hype = hypeHtml(item);
-    cell.innerHTML = `
-      <div class="slot-ph"><span>${escapeHtml(item.title)}</span></div>
-      <div class="slot-poster"></div>
-      ${hype ? `<div class="mural-hype">${hype}</div>` : ''}`;
-    slotStrip.appendChild(cell);
-    fillSlotPoster(cell, item);
-  });
-}
-
-// Deslocamento que deixa a célula `index` no centro da moldura
-function slotOffsetFor(index){
-  const cell = slotStrip.children[index];
-  if(!cell) return 0;
-  const windowW = slotStrip.parentElement.clientWidth;
-  return windowW/2 - (cell.offsetLeft + cell.offsetWidth/2);
-}
-function placeSlot(index, extra, transition){
-  slotStrip.style.transition = transition || 'none';
-  slotStrip.style.transform = `translate3d(${slotOffsetFor(index) + (extra || 0)}px,0,0)`;
-}
+const listReel = createReel(document.getElementById('listReel'), {
+  titleOf: e => e.title,
+  posterOf: listPosterOf,
+  badgeOf: e => hypeWeight(e) > 1 ? iconHtml('flame') : '',
+  onFling: ()=> spinWatchlistWheel(),
+});
 
 // Fileira parada: embaralhada, com o último sorteado (se ainda vale) no centro
-function renderSlotIdle(){
+function renderListReelIdle(){
   if(!wrPool.length) return;
   const shuffled = wrPool.slice().sort(()=> Math.random() - .5);
   let items = shuffled;
   while(items.length < 9) items = items.concat(shuffled);
-  items = items.slice(0, Math.max(9, Math.min(items.length, 15)));
+  items = items.slice(0, Math.max(9, Math.min(items.length, 13)));
   const center = 4;
+  let winner = false;
   if(wrCurrentPick && wrPool.some(e => e.id === wrCurrentPick.id)){
     items = items.filter(e => e.id !== wrCurrentPick.id);
     items.splice(center, 0, wrCurrentPick);
+    winner = true;
   }
-  buildSlotStrip(items);
-  slotCenterIndex = center;
-  slotStrip.children[center]?.classList.toggle('winner', !!(wrCurrentPick && items[center].id === wrCurrentPick.id));
-  placeSlot(center);
+  listReel.idle(items, center, winner);
 }
-window.addEventListener('resize', ()=>{
-  if(rouletteMode === 'watchlist' && slotItems.length && !wrSpinning) placeSlot(slotCenterIndex);
-});
 
-const SLOT_SPIN_MS = 5200;
-
-function spinWatchlistWheel(){
-  if(wrSpinning || wrPool.length === 0) return;
+async function spinWatchlistWheel(){
+  if(wrSpinning || wrPool.length === 0 || revealState) return;
   wrSpinning = true;
   wrSpinBtn.disabled = true;
   wrResultCard.classList.remove('show');
-  slotMachine.classList.add('spinning', 'fast');
-  clearTint(slotMachine);
-  scheduleTicks(SLOT_SPIN_MS - 300);
-
   const picked = weightedPick(wrPool);
-
-  // Começa pelas capas que já estão na tela (sem "pulo"), passa por uma
-  // fileira sorteada e termina no escolhido.
-  const lead = [];
-  for(let i = slotCenterIndex - 2; i <= slotCenterIndex + 2; i++){
-    lead.push(slotItems[i] || weightedPick(wrPool));
-  }
-  const RUN = 24;
-  const middle = Array.from({ length: RUN }, ()=> weightedPick(wrPool));
-  const tail = Array.from({ length: 4 }, ()=> weightedPick(wrPool));
-  const items = lead.concat(middle, [picked], tail);
-  const winIndex = lead.length + RUN;
-
-  buildSlotStrip(items);
-  placeSlot(2);
-  void slotStrip.offsetWidth; // aplica a posição inicial antes de animar
-
-  // Para um pouco fora do centro e depois "encaixa" — dá o suspense
-  const cellW = slotStrip.children[winIndex].offsetWidth;
-  const jitter = (Math.random() - .5) * cellW * .55;
-  placeSlot(winIndex, jitter, `transform ${SLOT_SPIN_MS}ms cubic-bezier(.1,.75,.12,1)`);
-  setTimeout(()=> slotMachine.classList.remove('fast'), SLOT_SPIN_MS * .55);
-
-  const onEnd = (ev)=>{
-    if(ev.target !== slotStrip || ev.propertyName !== 'transform') return;
-    slotStrip.removeEventListener('transitionend', onEnd);
-    placeSlot(winIndex, 0, 'transform 380ms cubic-bezier(.34,1.56,.64,1)');
-    setTimeout(()=>{
-      slotCenterIndex = winIndex;
-      wrSpinning = false;
-      wrSpinBtn.disabled = false;
-      slotMachine.classList.remove('spinning');
-      const winCell = slotStrip.children[winIndex];
-      winCell.classList.add('winner');
+  const winCell = await listReel.spin(wrPool, picked, ()=> weightedPick(wrPool));
+  wrSpinning = false;
+  wrSpinBtn.disabled = false;
+  const meta = [];
+  const g = entryGenres(picked);
+  if(picked.year) meta.push(`<span>${escapeHtml(String(picked.year))}</span>`);
+  if(g.length) meta.push(`<span>${genreTextHtml(g.slice(0, 2))}</span>`);
+  const hypers = [picked.wantPaulo && 'Paulo', picked.wantJulia && 'Julia'].filter(Boolean);
+  if(hypers.length) meta.push(`<span class="hot">${iconHtml('flame')} ${hypers.join(' e ')} ${hypers.length > 1 ? 'querem' : 'quer'} muito</span>`);
+  openReveal({
+    theme: 'lista',
+    eyebrow: 'Da nossa lista',
+    title: picked.title,
+    metaHtml: meta.join(''),
+    src: revealSrcOf(winCell) || picked.poster || null,
+    fromEl: winCell && winCell.querySelector('.reel-poster'),
+    lookup: lookupOf(picked),
+    overview: picked.overview || '',
+    note: picked.description || '',
+    vetoKey: 'w:' + picked.id,
+    onWatch: ()=>{
       showWatchlistResult(picked);
-      burstConfetti(winCell);
-      flareBurst(winCell);
-      playChime();
-      if(navigator.vibrate) navigator.vibrate([30,40,70]);
-    }, 400);
-  };
-  slotStrip.addEventListener('transitionend', onEnd);
+      setTimeout(()=> wrResultCard.scrollIntoView({ behavior:'smooth', block:'start' }), 260);
+    },
+    onLater: ()=>{ wrCurrentPick = null; listReel.clearWinner(); renderVetoUi(); },
+    onVeto: (who)=>{ addVeto(who, 'w:' + picked.id, picked.title); setTimeout(spinWatchlistWheel, 380); },
+  });
 }
 
 function showWatchlistResult(item){
@@ -3049,11 +3691,11 @@ function showWatchlistResult(item){
   wrTitle.textContent = item.title;
   wrActions.style.display = 'flex';
 
-  const descHtml = item.description
-    ? `<p>${escapeHtml(item.description)}</p>`
+  const descHtml = (item.description || item.overview)
+    ? `<p>${escapeHtml(item.description || shortSynopsis(item.overview))}</p>`
     : `<p class="r-no-info">Sem descrição guardada pra esse aqui.</p>`;
 
-  const tint = (src)=>{ applyTint(wrResultCard, src); applyTint(slotMachine, src); };
+  const tint = ()=>{};
   if(item.poster){
     tint(item.poster);
     wrMedia.innerHTML = `<div class="r-poster-wrap"><img class="r-poster" src="${item.poster}" alt="${escapeHtml(item.title)}" onerror="handlePosterError(this)"></div><div class="r-synopsis">${descHtml}</div>`;
@@ -3200,6 +3842,7 @@ const soundToggle = document.getElementById('soundToggle');
 
 function openSettings(){
   refreshTmdbUi();
+  renderStreamSettings();
   tmdbMsg.textContent = '';
   tmdbMsg.className = 'settings-msg';
   soundToggle.checked = soundOn;
@@ -3320,6 +3963,7 @@ const favShelves = {
 };
 
 function renderFavorites(){
+  queueAchCheck();
   Object.entries(favShelves).forEach(([who, shelf])=>{
     shelf.innerHTML = '';
     for(let slot = 1; slot <= FAV_SLOTS; slot++){
@@ -3560,9 +4204,11 @@ function computeProfileStats(){
     .map(e => ({ e, gap: Math.abs(e.notaPaulo - e.notaJulia) }))
     .filter(x => x.gap > 0)
     .sort((a,b) => b.gap - a.gap)
-    .slice(0,3);
+    .slice(0,4);
 
-  return { total, avgCasal, genreRanking, critico, top5, clashes };
+  const cinema = diario.filter(e => e.where === 'Cinema').length;
+  const casa = diario.filter(e => e.where === 'Casa').length;
+  return { total, avgCasal, genreRanking, critico, top5, clashes, avgP, avgJ, cinema, casa };
 }
 
 // Sobe um número de 0 até o valor final, de forma suave.
@@ -3580,15 +4226,26 @@ function animateNumberTo(el, target){
 }
 
 function renderProfile(){
+  renderAchievements();
   renderFavorites();
   renderProfileExtras();
   const stats = computeProfileStats();
 
   animateNumberTo(document.getElementById('pTotal'), stats.total);
+  document.getElementById('pWhereSplit').innerHTML =
+    `<span>${iconHtml('clapperboard')} ${stats.cinema} no cinema</span><span>${iconHtml('sofa')} ${stats.casa} em casa</span>`;
   document.getElementById('pAvg').textContent = formatNum(stats.avgCasal);
+  const ring = document.getElementById('pAvgRing');
+  ring.style.strokeDashoffset = '100';
+  requestAnimationFrame(()=> requestAnimationFrame(()=>{ ring.style.strokeDashoffset = String(100 - (stats.avgCasal || 0) * 10); }));
   const topGenre = stats.genreRanking[0];
-  document.getElementById('pTopGenre').innerHTML = topGenre ? (iconHtml(topGenre.genre.icon) + ' ' + escapeHtml(topGenre.genre.label)) : '—';
+  document.getElementById('pTopGenre').innerHTML = topGenre
+    ? `<span class="bento-genre-ico">${iconHtml(topGenre.genre.icon)}</span>${escapeHtml(topGenre.genre.label)}`
+    : '—';
   document.getElementById('pCritico').textContent = stats.critico;
+  document.getElementById('pDuel').innerHTML = (stats.avgP != null && stats.avgJ != null)
+    ? `<span class="p">Paulo <b>${formatNum(stats.avgP)}</b></span><span class="j">Julia <b>${formatNum(stats.avgJ)}</b></span>`
+    : '';
 
   const topList = document.getElementById('profileTopList');
   topList.innerHTML = '';
@@ -3598,20 +4255,19 @@ function renderProfile(){
     stats.top5.forEach((x,i)=>{
       const rowIsPerfect = x.media === 10;
       const row = document.createElement('div');
-      row.className = 'profile-rank-row' + (rowIsPerfect ? ' perfect-score' : '');
+      row.className = 'profile-rank-row' + (i === 0 ? ' rank-hero' : '') + (rowIsPerfect ? ' perfect-score' : '');
       row.style.animationDelay = (i*0.06)+'s';
       row.innerHTML = `
         <div class="rank-num rank-${i+1}">${i+1}</div>
         <div class="m-poster">${x.e.poster ? '' : '<div class="skeleton-poster"></div>'}</div>
-        <div class="m-info"><div class="m-title">${escapeHtml(x.e.title)}</div></div>
-        <div class="m-ratings">
-          <span class="m-media-badge${rowIsPerfect ? ' perfect' : ''}">${rowIsPerfect ? iconHtml('star')+' ' : ''}${formatNum(x.media)}</span>
-          <div class="m-rate-sub">
-            ${x.e.notaPaulo!=null ? `<span class="m-rate-chip p">P ${formatNum(x.e.notaPaulo)}</span>` : ''}
-            ${x.e.notaJulia!=null ? `<span class="m-rate-chip j">J ${formatNum(x.e.notaJulia)}</span>` : ''}
-          </div>
+        <div class="m-info">
+          ${i === 0 ? '<div class="rank-kicker">O preferido</div>' : ''}
+          <div class="m-title">${escapeHtml(x.e.title)}</div>
+          ${genreTextHtml(entryGenres(x.e))}
         </div>
+        ${scoreColHtml(x.media, x.e.notaPaulo, x.e.notaJulia)}
       `;
+      row.addEventListener('click', ()=> openMovieView(x.e, 'diario', row));
       topList.appendChild(row);
       const posterEl = row.querySelector('.m-poster');
       if(x.e.poster){
@@ -3622,23 +4278,34 @@ function renderProfile(){
     });
   }
 
+  // Discordâncias: régua de 0 a 10 com a bolinha de cada um
   const clashList = document.getElementById('profileClashList');
   clashList.innerHTML = '';
   if(!stats.clashes.length){
     clashList.innerHTML = '<div class="profile-empty">Ainda não tem filme com nota dos dois pra comparar.</div>';
   } else {
+    // a régua começa um pouco abaixo da menor nota (senão tudo se espreme no fim)
+    const scaleMin = Math.max(0, Math.floor(Math.min(...stats.clashes.flatMap(x => [x.e.notaPaulo, x.e.notaJulia]))) - 1);
+    const pos = v => ((v - scaleMin) / (10 - scaleMin) * 100).toFixed(2);
     stats.clashes.forEach((x,i)=>{
+      const p = x.e.notaPaulo, j = x.e.notaJulia;
+      const lo = +pos(Math.min(p, j)), hi = +pos(Math.max(p, j));
       const row = document.createElement('div');
       row.className = 'profile-clash-row';
       row.style.animationDelay = (i*0.06)+'s';
       row.innerHTML = `
         <div class="m-poster">${x.e.poster ? '' : '<div class="skeleton-poster"></div>'}</div>
         <div class="m-info">
-          <div class="m-title">${escapeHtml(x.e.title)}</div>
-          <div class="clash-ratings">P ${formatNum(x.e.notaPaulo)} · J ${formatNum(x.e.notaJulia)}</div>
+          <div class="clash-top"><div class="m-title">${escapeHtml(x.e.title)}</div><span class="clash-gap">${formatNum(x.gap)} de diferença</span></div>
+          <div class="clash-scale">
+            <i class="clash-span" style="left:${lo}%; width:${hi - lo}%"></i>
+            <span class="clash-end">${scaleMin}</span><span class="clash-end r">10</span>
+            <span class="clash-dot p" style="left:${pos(p)}%"><b>${formatNum(p)}</b></span>
+            <span class="clash-dot j" style="left:${pos(j)}%"><b>${formatNum(j)}</b></span>
+          </div>
         </div>
-        <div class="clash-gap">${formatNum(x.gap)}</div>
       `;
+      row.addEventListener('click', ()=> openMovieView(x.e, 'diario', row));
       clashList.appendChild(row);
       const posterEl = row.querySelector('.m-poster');
       if(x.e.poster){
@@ -3649,27 +4316,36 @@ function renderProfile(){
     });
   }
 
+  // Gêneros em blocos: ícone, nome, quantos e uma barrinha
   const genreBars = document.getElementById('profileGenreBars');
   genreBars.innerHTML = '';
+  genreBars.className = 'genre-tiles';
   if(!stats.genreRanking.length){
     genreBars.innerHTML = '<div class="profile-empty">Marquem a categoria dos filmes no Diário pra ver a distribuição aqui.</div>';
   } else {
     const max = stats.genreRanking[0].count;
     stats.genreRanking.forEach((g,i)=>{
-      const row = document.createElement('div');
-      row.className = 'genre-bar-row';
-      row.style.animationDelay = (i*0.04)+'s';
-      row.innerHTML = `
-        <div class="genre-bar-label">${iconHtml(g.genre.icon)} ${escapeHtml(g.genre.label)}</div>
-        <div class="genre-bar-track"><div class="genre-bar-fill" style="width:0%; background:${g.genre.color};"></div></div>
-        <div class="genre-bar-count">${g.count}</div>
-      `;
-      genreBars.appendChild(row);
-      const fill = row.querySelector('.genre-bar-fill');
-      requestAnimationFrame(()=>{ fill.style.width = (g.count / max * 100) + '%'; });
+      const tile = document.createElement('div');
+      tile.className = 'genre-tile' + (i === 0 ? ' top' : '');
+      tile.style.animationDelay = (i*0.035)+'s';
+      tile.innerHTML = `
+        <span class="genre-tile-ico">${iconHtml(g.genre.icon)}</span>
+        <span class="genre-tile-name">${escapeHtml(g.genre.label)}</span>
+        <strong>${g.count}</strong>
+        <i class="genre-tile-bar" style="--w:${(g.count / max * 100).toFixed(1)}%"></i>`;
+      genreBars.appendChild(tile);
     });
   }
 }
+
+// Atalhos do perfil: rola até a seção
+document.getElementById('usJump').addEventListener('click', (ev)=>{
+  const btn = ev.target.closest('button[data-target]');
+  if(!btn) return;
+  playClick();
+  const el = document.getElementById(btn.dataset.target);
+  if(el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 76, behavior: 'smooth' });
+});
 
 const profileTopFilter = document.getElementById('profileTopFilter');
 profileTopFilter.addEventListener('click', (ev)=>{
@@ -3714,10 +4390,11 @@ function setActiveTab(tab){
   if(tab !== 'roleta'){ fabSpin.classList.remove('visible'); }
   else {
     requestAnimationFrame(()=>{
-      drawWheel();
-      // a fileira de pôsteres pode ter sido montada com a aba escondida
-      if(rouletteMode === 'watchlist' && slotItems.length && !wrSpinning) placeSlot(slotCenterIndex);
+      // a fileira pode ter sido montada com a aba escondida
+      oscarReel.relayout();
+      listReel.relayout();
     });
+    if(rouletteMode === 'duo') renderDuo();
   }
   if(tab === 'perfil'){ renderProfile(); }
 }
@@ -3742,7 +4419,7 @@ tabBtns.forEach(b => b.addEventListener('click', ()=>{
 ===================================================== */
 (function initSwipeTabs(){
   let start = null;
-  const IGNORE = 'input, textarea, select, button.drag-handle, .drag-handle, .genre-dropdown, .slot-machine, .wheel-area, .wrapped-track, .rating-chart, .bottom-nav, .reorder-item';
+  const IGNORE = 'input, textarea, select, button.drag-handle, .drag-handle, .genre-dropdown, .slot-machine, .wheel-area, .wrapped-track, .rating-chart, .bottom-nav, .reorder-item, .recent-rail, .reel, .us-jump, #wrGenreChips';
   document.addEventListener('touchstart', (e)=>{
     start = null;
     if(e.touches.length !== 1) return;
@@ -3910,7 +4587,7 @@ function renderProfileExtras(){
 
 /* Gráfico de linha: nota do Paulo e da Julia em cada filme, na ordem
    em que foram registrados. SVG desenhado à mão, com cursor + dica. */
-const CHART_COLORS = { p:'#c48614', j:'#e84a98' }; // validados p/ o fundo escuro (contraste e daltonismo)
+const CHART_COLORS = { p:'#9a97ff', j:'#7fd3ac' }; // validados p/ o fundo escuro (contraste e daltonismo)
 
 function renderRatingChart(){
   const el = document.getElementById('ratingChart');
@@ -3941,7 +4618,7 @@ function renderRatingChart(){
   const lastIdx = key => { for(let i = n - 1; i >= 0; i--) if(list[i][key] != null) return i; return -1; };
   const endDot = (key, color) => {
     const i = lastIdx(key);
-    return i < 0 ? '' : `<circle cx="${x(i)}" cy="${y(list[i][key])}" r="4" fill="${color}" stroke="#0d0b18" stroke-width="2"/>`;
+    return i < 0 ? '' : `<circle cx="${x(i)}" cy="${y(list[i][key])}" r="4" fill="${color}" stroke="#0d0d13" stroke-width="2"/>`;
   };
   const grid = [0, 5, 10].map(v => `
     <line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" class="chart-grid"/>
@@ -3958,8 +4635,8 @@ function renderRatingChart(){
       ${endDot('notaJulia', CHART_COLORS.j)}
       <g class="chart-hover" visibility="hidden">
         <line class="chart-crosshair" y1="${pad.t}" y2="${H - pad.b}"/>
-        <circle class="chart-hp" r="5" fill="${CHART_COLORS.p}" stroke="#0d0b18" stroke-width="2"/>
-        <circle class="chart-hj" r="5" fill="${CHART_COLORS.j}" stroke="#0d0b18" stroke-width="2"/>
+        <circle class="chart-hp" r="5" fill="${CHART_COLORS.p}" stroke="#0d0d13" stroke-width="2"/>
+        <circle class="chart-hj" r="5" fill="${CHART_COLORS.j}" stroke="#0d0d13" stroke-width="2"/>
       </g>
       <rect class="chart-hit" x="0" y="0" width="${W}" height="${H}" fill="transparent"/>
     </svg>
@@ -4325,6 +5002,7 @@ async function initCloudSync(){
   if(OFFLINE_MODE){
     console.info('Modo offline (?offline): nuvem desligada, nada é sincronizado.');
     maybeShowMemory();
+    setTimeout(backfillMissing, 2500);
     return;
   }
   try{
@@ -4432,6 +5110,9 @@ async function initCloudSync(){
       if(snap.exists()){
         const remoteKey = snap.data().tmdbKey || '';
         if(remoteKey !== tmdbKey) setTmdbKey(remoteKey, false);
+        const remoteStreams = snap.data().streams;
+        if(Array.isArray(remoteStreams) && JSON.stringify(remoteStreams) !== JSON.stringify(myStreams)) setMyStreams(remoteStreams, true);
+        else if(!Array.isArray(remoteStreams) && myStreams.length) setDoc(configDocRef, { streams: myStreams }, { merge:true }).catch(()=>{});
       } else if(tmdbKey){
         // Chave salva só neste aparelho (de antes da nuvem): sobe pra nuvem
         setDoc(configDocRef, { tmdbKey }, { merge:true }).catch(()=>{});
@@ -4444,9 +5125,14 @@ async function initCloudSync(){
       renderVetoUi();
       if(rouletteMode === 'watchlist') renderWatchlistRoulette();
     }, (err)=> console.warn('Falha ao escutar os vetos:', err));
+    onSnapshot(duoDocRef, (snap)=>{
+      duoFromCloud(snap.exists() ? snap.data() : null);
+    }, (err)=> console.warn('Falha ao escutar a sessão a dois:', err));
   }catch(err){
     console.warn('Falha ao sincronizar configurações/vetos:', err);
   }
+
+  if(successCount > 0) setTimeout(backfillMissing, 4000);
 
   if(successCount === 4){
     setCloudStatus(iconHtml('cloud') + ' Sincronizado entre aparelhos', 'cloud-on');
@@ -4455,6 +5141,1371 @@ async function initCloudSync(){
     showCloudError('Uma parte não sincronizou com a nuvem — confira se as regras do Firestore foram publicadas.');
   } else {
     setCloudStatus(iconHtml('cloud-off') + ' Modo local (só neste aparelho)', 'cloud-off');
+  }
+}
+
+/* =====================================================
+   NOSSOS STREAMINGS — o casal marca quais assina (fica na
+   nuvem, vale pros dois celulares) e a roleta pode sortear
+   só o que dá pra ver agora sem pagar à parte.
+===================================================== */
+const STREAMS_KEY = 'cinema-pj-streams';
+const STREAM_FILTER_KEY = 'cinema-pj-stream-filter';
+const STREAM_CATALOG_KEY = 'cinema-pj-stream-catalog';
+let myStreams = [];
+try{ myStreams = JSON.parse(localStorage.getItem(STREAMS_KEY) || '[]') || []; }catch(e){ myStreams = []; }
+let streamFilter = {};
+try{ streamFilter = JSON.parse(localStorage.getItem(STREAM_FILTER_KEY) || '{}') || {}; }catch(e){ streamFilter = {}; }
+
+// Mesma empresa com nomes diferentes no TMDB ("Netflix basic with Ads",
+// "Max Amazon Channel"…) vira uma chave só: a primeira palavra do nome.
+const PROV_ALIAS = { hbo:'max', prime:'amazon', star:'disney' };
+function provKey(name){
+  const k = String(name || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim().split(/\s+/)[0] || '';
+  return PROV_ALIAS[k] || k;
+}
+function myStreamKeys(){ return new Set(myStreams.map(s => s.key)); }
+function streamFilterOn(mode){ return !!streamFilter[mode] && myStreams.length > 0 && tmdbEnabled(); }
+function saveStreamFilter(){ try{ localStorage.setItem(STREAM_FILTER_KEY, JSON.stringify(streamFilter)); }catch(e){} }
+
+function setMyStreams(list, fromCloud){
+  myStreams = list;
+  try{ localStorage.setItem(STREAMS_KEY, JSON.stringify(myStreams)); }catch(e){}
+  if(!fromCloud && cloudEnabled){
+    setDoc(configDocRef, { streams: myStreams }, { merge:true }).catch(err => logCloudError('Falha ao salvar os streamings', err));
+  }
+  renderStreamSettings();
+  syncStreamToggles();
+  if(rouletteMode === 'watchlist') renderWatchlistRoulette();
+}
+
+// Disponibilidade de cada filme (só "No streaming", por assinatura)
+const streamAvail = new Map();   // chave → [provKey] | null
+const streamPending = new Map();
+function streamCheck(key, lookup){
+  if(streamAvail.has(key)) return Promise.resolve(streamAvail.get(key));
+  if(!streamPending.has(key)){
+    streamPending.set(key, (async ()=>{
+      let id = lookup.tmdbId;
+      if(!id){
+        const info = await getMovieInfo(lookup);
+        id = info && info.tmdbId;
+      }
+      if(!id) return [];
+      const d = await tmdbProviders(id);
+      return [...new Set(((d && d.flatrate) || []).map(p => provKey(p.provider_name)))];
+    })().then(v => { streamAvail.set(key, v); streamPending.delete(key); return v; })
+       .catch(() => { streamPending.delete(key); return null; }));
+  }
+  return streamPending.get(key);
+}
+function streamOk(key){
+  const v = streamAvail.get(key);
+  if(!v) return false;
+  const mine = myStreamKeys();
+  return v.some(k => mine.has(k));
+}
+async function ensureStreams(entries, onProgress){
+  const queue = entries.filter(e => !streamAvail.has(e.key));
+  const total = queue.length;
+  let done = 0;
+  if(!total) return;
+  const worker = async ()=>{
+    while(queue.length){
+      const it = queue.shift();
+      await streamCheck(it.key, it.lookup);
+      done++;
+      if(onProgress) onProgress(done, total);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, total) }, worker));
+}
+const oscarStreamEntry = m => ({ key: 'o' + m.id, lookup: m });
+const listStreamEntry = e => ({ key: 'w' + e.id, lookup: lookupOf(e) });
+
+// Catálogo de serviços do Brasil (pra escolher nas configurações)
+async function loadStreamCatalog(){
+  try{
+    const c = JSON.parse(localStorage.getItem(STREAM_CATALOG_KEY) || 'null');
+    if(c && Date.now() - c.at < 7 * 864e5 && c.list && c.list.length) return c.list;
+  }catch(e){}
+  const json = await tmdbFetch('/watch/providers/movie', { watch_region:'BR', language:'pt-BR' });
+  const seen = new Set();
+  const list = (json.results || [])
+    .sort((a, b) => ((a.display_priorities || {}).BR ?? a.display_priority ?? 99) - ((b.display_priorities || {}).BR ?? b.display_priority ?? 99))
+    .map(p => ({ key: provKey(p.provider_name), name: p.provider_name.replace(/ (Amazon|Apple TV) Channel$/i, ''), logo: p.logo_path }))
+    .filter(p => p.key && !seen.has(p.key) && seen.add(p.key))
+    .slice(0, 21);
+  try{ localStorage.setItem(STREAM_CATALOG_KEY, JSON.stringify({ at: Date.now(), list })); }catch(e){}
+  return list;
+}
+
+const streamPicker = document.getElementById('streamPicker');
+const streamPickerMsg = document.getElementById('streamPickerMsg');
+async function renderStreamSettings(){
+  if(!streamPicker) return;
+  if(!tmdbEnabled()){
+    streamPicker.innerHTML = '';
+    streamPickerMsg.textContent = 'Ative a busca do TMDB aqui em cima pra escolher os streamings.';
+    return;
+  }
+  streamPickerMsg.textContent = myStreams.length ? `${myStreams.length} marcado${myStreams.length === 1 ? '' : 's'}.` : 'Toque nos que vocês assinam.';
+  if(!streamPicker.children.length) streamPicker.innerHTML = '<div class="prov-loading"><div class="skeleton-line" style="width:70%"></div></div>';
+  let list;
+  try{ list = await loadStreamCatalog(); }
+  catch(e){ streamPicker.innerHTML = '<p class="prov-empty">Não deu pra carregar a lista agora.</p>'; return; }
+  const mine = myStreamKeys();
+  // os marcados que não estão no topo do catálogo continuam aparecendo
+  myStreams.forEach(s => { if(!list.some(p => p.key === s.key)) list = list.concat([s]); });
+  streamPicker.innerHTML = list.map(p => `
+    <button type="button" class="stream-pick${mine.has(p.key) ? ' active' : ''}" data-key="${escapeHtml(p.key)}" data-name="${escapeHtml(p.name)}" data-logo="${escapeHtml(p.logo || '')}">
+      ${p.logo ? `<img src="${TMDB_IMG}w92${p.logo}" alt="" loading="lazy">` : ''}<span>${escapeHtml(p.name)}</span><i>${iconHtml('check')}</i>
+    </button>`).join('');
+}
+streamPicker && streamPicker.addEventListener('click', (ev)=>{
+  const b = ev.target.closest('.stream-pick');
+  if(!b) return;
+  playClick();
+  const key = b.dataset.key;
+  const on = !b.classList.contains('active');
+  b.classList.toggle('active', on);
+  const next = on
+    ? myStreams.filter(s => s.key !== key).concat([{ key, name: b.dataset.name, logo: b.dataset.logo || null }])
+    : myStreams.filter(s => s.key !== key);
+  setMyStreams(next);
+});
+
+// Interruptores "Nos nossos streamings" das roletas
+const streamToggles = {
+  oscar: document.getElementById('streamToggleOscar'),
+  watchlist: document.getElementById('streamToggleList'),
+};
+const streamHints = {
+  oscar: document.getElementById('streamHintOscar'),
+  watchlist: document.getElementById('streamHintList'),
+};
+function syncStreamToggles(){
+  Object.entries(streamToggles).forEach(([mode, el])=>{ if(el) el.checked = streamFilterOn(mode); });
+  Object.entries(streamHints).forEach(([mode, el])=>{
+    if(!el) return;
+    if(!streamFilterOn(mode)){ el.innerHTML = ''; return; }
+    el.innerHTML = `<span class="stream-logos">${myStreams.slice(0, 6).map(s => s.logo ? `<img src="${TMDB_IMG}w92${s.logo}" alt="${escapeHtml(s.name)}" title="${escapeHtml(s.name)}">` : '').join('')}</span> Só o que está nos seus streamings`;
+  });
+}
+function setStreamHint(mode, html){ const el = streamHints[mode]; if(el) el.innerHTML = html; }
+Object.entries(streamToggles).forEach(([mode, el])=>{
+  if(!el) return;
+  el.addEventListener('change', ()=>{
+    if(el.checked && !tmdbEnabled()){
+      el.checked = false;
+      openSettings();
+      return;
+    }
+    if(el.checked && !myStreams.length){
+      el.checked = false;
+      openSettings();
+      setTimeout(()=> document.getElementById('streamSettings')?.scrollIntoView({ behavior:'smooth', block:'center' }), 320);
+      return;
+    }
+    streamFilter[mode] = el.checked;
+    saveStreamFilter();
+    syncStreamToggles();
+    if(mode === 'watchlist') renderWatchlistRoulette();
+    else if(el.checked) prewarmOscarStreams();
+  });
+});
+function prewarmOscarStreams(){
+  ensureStreams(MOVIES.map(oscarStreamEntry), (d, t)=>{
+    if(streamFilterOn('oscar')) setStreamHint('oscar', `<span class="stream-checking"></span> Conferindo onde cada filme está… ${d}/${t}`);
+  }).then(()=> syncStreamToggles());
+}
+syncStreamToggles();
+
+/* =====================================================
+   REVELAÇÃO DO SORTEADO — quando a roleta para, o pôster
+   vencedor sai da fileira e cresce no meio da tela (mola +
+   giro 3D), o título sobe palavra por palavra e aparecem
+   "Assistir" e "Depois". Ao escolher, o pôster volta voando
+   pro lugar dele na fileira.
+===================================================== */
+const revealEl = document.createElement('div');
+revealEl.className = 'reveal';
+revealEl.hidden = true;
+revealEl.setAttribute('role', 'dialog');
+revealEl.setAttribute('aria-modal', 'true');
+revealEl.innerHTML = `
+  <div class="reveal-bg" aria-hidden="true"><div class="reveal-bg-img"></div><div class="reveal-rays"></div><div class="reveal-vignette"></div></div>
+  <div class="reveal-stage">
+    <div class="reveal-eyebrow"></div>
+    <div class="reveal-slot"></div>
+    <div class="reveal-info">
+      <h2 class="reveal-title"></h2>
+      <div class="reveal-meta"></div>
+      <p class="reveal-desc"></p>
+      <div class="reveal-prov"></div>
+    </div>
+    <div class="reveal-actions">
+      <button type="button" class="reveal-btn later">${iconHtml('clock')} Depois</button>
+      <button type="button" class="reveal-btn watch">${iconHtml('popcorn')} Assistir</button>
+    </div>
+    <div class="reveal-veto"></div>
+  </div>
+  <div class="reveal-poster" aria-hidden="true"><div class="reveal-poster-inner"><div class="reveal-art"></div><div class="reveal-shine"></div><div class="reveal-stamp">${iconHtml('popcorn')} Hoje é esse!</div></div></div>`;
+document.body.appendChild(revealEl);
+const revealPoster = revealEl.querySelector('.reveal-poster');
+const revealInner = revealEl.querySelector('.reveal-poster-inner');
+const revealSlot = revealEl.querySelector('.reveal-slot');
+let revealState = null;
+
+function placeRevealPoster(){
+  const r = revealSlot.getBoundingClientRect();
+  Object.assign(revealPoster.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  return r;
+}
+function rectFlip(from, to){
+  return `translate3d(${from.left - to.left}px, ${from.top - to.top}px, 0) scale(${from.width / to.width}, ${from.height / to.height})`;
+}
+
+// Onde ver, em uma linha de logos (os nossos streamings ganham destaque)
+async function revealProviders(el, lookup){
+  el.innerHTML = '';
+  if(!tmdbEnabled() || !lookup) return;
+  el.innerHTML = '<span class="rp-loading"></span>';
+  const token = (el._t = {});
+  try{
+    let id = lookup.tmdbId;
+    if(!id){ const info = await getMovieInfo(lookup); id = info && info.tmdbId; }
+    if(el._t !== token) return;
+    if(!id){ el.innerHTML = ''; return; }
+    const d = await tmdbProviders(id);
+    if(el._t !== token) return;
+    const mine = myStreamKeys();
+    const flat = ((d && d.flatrate) || []).filter((p, i, a) => a.findIndex(q => provKey(q.provider_name) === provKey(p.provider_name)) === i);
+    flat.sort((a, b) => (mine.has(provKey(b.provider_name)) - mine.has(provKey(a.provider_name))) || (a.display_priority - b.display_priority));
+    if(flat.length){
+      el.innerHTML = `<span class="rp-lbl">Onde ver</span>` + flat.slice(0, 5).map(p =>
+        `<span class="rp-logo${mine.has(provKey(p.provider_name)) ? ' ours' : ''}" title="${escapeHtml(p.provider_name)}"><img src="${TMDB_IMG}w92${p.logo_path}" alt="${escapeHtml(p.provider_name)}"></span>`).join('');
+    } else {
+      el.innerHTML = `<span class="rp-lbl">${(d && (d.rent || d.buy)) ? 'Só pra alugar ou comprar' : 'Fora dos streamings agora'}</span>`;
+    }
+  }catch(e){ if(el._t === token) el.innerHTML = ''; }
+}
+
+// Descrição: a sinopse oficial (TMDB/Wikipédia); se não houver, o que
+// vocês escreveram ao guardar o filme. Toque pra ler inteira.
+function revealDescription(o){
+  const el = revealEl.querySelector('.reveal-desc');
+  el.classList.remove('open', 'more');
+  const token = (el._t = {});
+  const fill = (txt)=>{
+    if(el._t !== token) return;
+    el.classList.remove('loading');
+    el.textContent = txt || '';
+    requestAnimationFrame(()=> el.classList.toggle('more', el.scrollHeight > el.clientHeight + 2));
+  };
+  const saved = shortSynopsis(o.overview);
+  if(saved){ fill(saved); return; }
+  el.textContent = '';
+  el.classList.add('loading');
+  if(!o.lookup){ fill(o.note || ''); return; }
+  getMovieInfo(o.lookup).then(info=>{
+    const syn = info && info.found ? shortSynopsis(info.extract) : '';
+    fill(syn || o.note || '');
+  }).catch(()=> fill(o.note || ''));
+}
+revealEl.querySelector('.reveal-desc').addEventListener('click', (ev)=>{
+  const el = ev.currentTarget;
+  if(!el.classList.contains('more') && !el.classList.contains('open')) return;
+  el.classList.toggle('open');
+});
+
+function renderRevealVeto(o){
+  const el = revealEl.querySelector('.reveal-veto');
+  if(!o.vetoKey){ el.innerHTML = ''; return; }
+  el.innerHTML = `<span>Não rolou?</span>` + ['paulo', 'julia'].map(who=>{
+    const used = vetoOf(who);
+    return `<button type="button" class="reveal-veto-btn ${who[0]}" data-who="${who}" ${used ? 'disabled' : ''}>${iconHtml('ban')} ${WHO_LABEL[who]} veta</button>`;
+  }).join('');
+}
+
+/* o = { theme, eyebrow, title, metaHtml, src, fromEl, lookup, vetoKey,
+         onWatch(), onLater(), onVeto(who) } */
+function openReveal(o){
+  if(revealState) return;
+  revealEl.dataset.theme = o.theme;
+  revealEl.querySelector('.reveal-eyebrow').innerHTML = `<span>${escapeHtml(o.eyebrow)}</span>`;
+  revealEl.querySelector('.reveal-title').innerHTML = String(o.title).split(/\s+/).map((w, i) =>
+    `<span class="rw" style="--i:${i}"><span>${escapeHtml(w)}</span></span>`).join(' ');
+  revealEl.querySelector('.reveal-meta').innerHTML = o.metaHtml || '';
+  revealProviders(revealEl.querySelector('.reveal-prov'), o.lookup);
+  revealDescription(o);
+  renderRevealVeto(o);
+  const bgImg = revealEl.querySelector('.reveal-bg-img');
+  bgImg.style.backgroundImage = o.src ? `url("${o.src}")` : 'none';
+  revealInner.querySelector('.reveal-art').innerHTML = o.src
+    ? `<img src="${o.src}" alt="" draggable="false">`
+    : `<span class="reveal-ph">${escapeHtml(o.title)}</span>`;
+  revealInner.classList.remove('stamped', 'shined');
+  revealInner.style.removeProperty('--rx'); revealInner.style.removeProperty('--ry');
+
+  revealEl.hidden = false;
+  revealEl.classList.remove('in', 'out');
+  document.documentElement.classList.add('reveal-open');
+  const to = placeRevealPoster();
+  const fromEl = o.fromEl && o.fromEl.isConnected ? o.fromEl : null;
+  const from = fromEl ? fromEl.getBoundingClientRect() : { left: to.left + to.width * .2, top: to.top + to.height * .3, width: to.width * .6, height: to.height * .6 };
+  if(fromEl) fromEl.style.visibility = 'hidden';
+  void revealEl.offsetWidth;
+  revealEl.classList.add('in');
+
+  const anims = [
+    revealPoster.animate([{ transform: rectFlip(from, to) }, { transform: 'none' }], { duration: 900, easing: SPRING_OPEN }),
+    revealInner.animate([
+      { transform: 'perspective(1100px) rotateY(-28deg) rotateX(10deg)', boxShadow: '0 0 0 rgba(0,0,0,0)' },
+      { transform: 'perspective(1100px) rotateY(0deg) rotateX(0deg)', boxShadow: '0 50px 90px -30px rgba(0,0,0,.95)' },
+    ], { duration: 1000, easing: SPRING_OPEN }),
+  ];
+  revealState = { o, fromEl, anims, closing: false };
+  const landed = ()=>{
+    if(!revealState || revealState.o !== o || revealState.closing) return;
+    revealInner.classList.add('shined');
+    burstConfetti(revealPoster, THEME_CONFETTI[o.theme] || CONFETTI_COLORS);
+    flareBurst(revealPoster);
+    playChime();
+    if(navigator.vibrate) navigator.vibrate([30, 40, 70]);
+  };
+  setTimeout(landed, 520);
+  setTimeout(()=> revealEl.querySelector('.reveal-btn.watch')?.focus({ preventScroll: true }), 900);
+}
+
+function closeReveal(kind, arg){
+  const st = revealState;
+  if(!st || st.closing) return;
+  st.closing = true;
+  st.anims.forEach(a => a.cancel());
+  playClick();
+  const o = st.o;
+  if(kind === 'watch'){
+    revealInner.classList.add('stamped');
+    burstConfetti(revealPoster, THEME_CONFETTI[o.theme] || CONFETTI_COLORS);
+    if(navigator.vibrate) navigator.vibrate(25);
+  }
+  const wait = kind === 'watch' ? 620 : 0;
+  setTimeout(()=>{
+    revealEl.classList.remove('in');
+    revealEl.classList.add('out');
+    const from = revealPoster.getBoundingClientRect();
+    const target = st.fromEl && st.fromEl.isConnected && isOnScreen(st.fromEl) ? st.fromEl.getBoundingClientRect() : null;
+    const flight = target
+      ? revealPoster.animate([{ transform: 'none' }, { transform: rectFlip(target, from) }], { duration: 620, easing: SPRING_CLOSE, fill: 'forwards' })
+      : revealPoster.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(40px) scale(.85)', opacity: 0 }], { duration: 360, easing: 'ease-in', fill: 'forwards' });
+    const tilt = revealInner.animate([
+      { transform: getComputedStyle(revealInner).transform === 'none' ? 'perspective(1100px)' : getComputedStyle(revealInner).transform },
+      { transform: 'perspective(1100px) rotateY(14deg) rotateX(-4deg)', offset: .45 },
+      { transform: 'perspective(1100px) rotateY(0deg)' },
+    ], { duration: 620, easing: 'ease-out', fill: 'forwards' });
+    let finished = false;
+    const finish = ()=>{
+      if(finished) return;
+      finished = true;
+      flight.cancel(); tilt.cancel();
+      revealEl.hidden = true;
+      revealEl.classList.remove('out');
+      document.documentElement.classList.remove('reveal-open');
+      if(st.fromEl) st.fromEl.style.visibility = '';
+      revealState = null;
+      if(kind === 'watch' && o.onWatch) o.onWatch();
+      else if(kind === 'later' && o.onLater) o.onLater();
+      else if(kind === 'veto' && o.onVeto) o.onVeto(arg);
+    };
+    flight.finished.then(finish).catch(finish);
+    setTimeout(finish, 900);
+  }, wait);
+}
+
+revealEl.querySelector('.reveal-btn.watch').addEventListener('click', ()=> closeReveal('watch'));
+revealEl.querySelector('.reveal-btn.later').addEventListener('click', ()=> closeReveal('later'));
+revealEl.querySelector('.reveal-veto').addEventListener('click', (ev)=>{
+  const b = ev.target.closest('.reveal-veto-btn');
+  if(!b || b.disabled) return;
+  closeReveal('veto', b.dataset.who);
+});
+document.addEventListener('keydown', (ev)=>{ if(ev.key === 'Escape' && revealState) closeReveal('later'); });
+window.addEventListener('resize', ()=>{ if(revealState && !revealState.closing) placeRevealPoster(); });
+
+// Pôster inclina seguindo o dedo/mouse, com um brilho que acompanha
+revealEl.addEventListener('pointermove', (ev)=>{
+  if(!revealState || revealState.closing) return;
+  const r = revealPoster.getBoundingClientRect();
+  const nx = Math.max(-1, Math.min(1, (ev.clientX - (r.left + r.width / 2)) / (r.width * .9)));
+  const ny = Math.max(-1, Math.min(1, (ev.clientY - (r.top + r.height / 2)) / (r.height * .9)));
+  revealInner.style.setProperty('--ry', (nx * 10).toFixed(2) + 'deg');
+  revealInner.style.setProperty('--rx', (-ny * 8).toFixed(2) + 'deg');
+  revealInner.style.setProperty('--sx', (50 + nx * 40).toFixed(1) + '%');
+  revealInner.style.setProperty('--sy', (50 + ny * 40).toFixed(1) + '%');
+});
+revealEl.addEventListener('pointerleave', ()=>{
+  ['--rx', '--ry', '--sx', '--sy'].forEach(p => revealInner.style.removeProperty(p));
+});
+
+function revealSrcOf(cell){
+  const img = cell && cell.querySelector('img');
+  return img && img.complete && img.naturalWidth ? (img.currentSrc || img.src) : null;
+}
+
+/* =====================================================
+   SESSÃO A DOIS — o app separa 5 filmes da lista "Quero ver".
+   Cada um, no próprio celular, dá "Pronto"; quando os dois
+   estão prontos, abre a votação em slides (sim / talvez / não,
+   tocando ou arrastando o pôster). No fim, aparece o que os
+   dois querem ver. Fica em sync/duo pra valer nos dois aparelhos
+   (no modo offline, usa o localStorage e sincroniza entre abas).
+===================================================== */
+const DUO_KEY = 'cinema-pj-duo';
+const ME_KEY = 'cinema-pj-me';
+const DUO_HISTORY_KEY = 'cinema-pj-duo-history';
+const duoDocRef = doc(db, 'sync', 'duo');
+const DUO_N = 5;
+const OTHER_OF = { paulo:'julia', julia:'paulo' };
+const VOTE_SCORE = { sim:2, talvez:1, nao:0 };
+const VOTE_LABEL = { sim:'Sim', talvez:'Talvez', nao:'Não' };
+const VOTE_ICON = { sim:'heart', talvez:'meh', nao:'x' };
+
+const urlMe = new URLSearchParams(location.search).get('me');
+let me = (urlMe === 'paulo' || urlMe === 'julia') ? urlMe : (localStorage.getItem(ME_KEY) || null);
+if(me !== 'paulo' && me !== 'julia') me = null;
+let duo = null;
+try{ duo = JSON.parse(localStorage.getItem(DUO_KEY) || 'null'); }catch(e){ duo = null; }
+let duoHistory = [];
+try{ duoHistory = JSON.parse(localStorage.getItem(DUO_HISTORY_KEY) || '[]') || []; }catch(e){ duoHistory = []; }
+
+const duoBody = document.getElementById('duoBody');
+const duoMeSwitch = document.getElementById('duoMe');
+
+function duoVotes(who){ return (duo && duo.votes && duo.votes[who]) || {}; }
+function duoCount(who){ return duo ? duo.films.filter(f => duoVotes(who)[f.id]).length : 0; }
+function duoState(){
+  if(!duo || !Array.isArray(duo.films) || !duo.films.length || duo.closed) return 'none';
+  const r = duo.ready || {};
+  if(!(r.paulo && r.julia)) return 'lobby';
+  const n = duo.films.length;
+  if(duoCount('paulo') < n || duoCount('julia') < n) return 'voting';
+  return 'result';
+}
+// Ranking: match (os dois "sim") > pontos > sem "não". Empate no topo é
+// desfeito com o id da sessão, pra dar o mesmo nos dois celulares.
+function duoResults(){
+  const rows = duo.films.map((f, i)=>{
+    const p = duoVotes('paulo')[f.id], j = duoVotes('julia')[f.id];
+    return { f, i, p, j, score: (VOTE_SCORE[p] || 0) + (VOTE_SCORE[j] || 0), match: p === 'sim' && j === 'sim', hasNo: p === 'nao' || j === 'nao' };
+  });
+  rows.sort((a, b) => (b.match - a.match) || (b.score - a.score) || (a.hasNo - b.hasNo) || (a.i - b.i));
+  const top = rows.filter(r => r.match === rows[0].match && r.score === rows[0].score && r.hasNo === rows[0].hasNo);
+  if(top.length > 1){
+    const seed = [...String(duo.id)].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const pick = top[seed % top.length];
+    rows.splice(rows.indexOf(pick), 1);
+    rows.unshift(pick);
+  }
+  return { rows, tie: top.length > 1, nothing: rows[0].score === 0 };
+}
+
+function duoSaveLocal(){ try{ localStorage.setItem(DUO_KEY, JSON.stringify(duo)); }catch(e){} }
+// Troca o estado inteiro (local) e manda pra nuvem só o pedaço que mudou
+function duoCommit(next, patch){
+  duo = next;
+  duoSaveLocal();
+  renderDuo();
+  if(cloudEnabled){
+    const op = patch ? updateDoc(duoDocRef, patch) : setDoc(duoDocRef, duo);
+    op.catch(err => logCloudError('Falha ao sincronizar a sessão a dois', err));
+  }
+}
+function duoClone(){ return JSON.parse(JSON.stringify(duo)); }
+window.addEventListener('storage', (e)=>{
+  if(e.key !== DUO_KEY) return;
+  try{ duo = JSON.parse(e.newValue || 'null'); }catch(err){ duo = null; }
+  renderDuo();
+});
+function duoFromCloud(remote){
+  duo = remote || null;
+  duoSaveLocal();
+  renderDuo();
+}
+
+// Quem está com o celular só é perguntado na hora de começar a sessão
+let duoAskWho = false;
+function setMe(who){
+  me = who;
+  try{ localStorage.setItem(ME_KEY, who); }catch(e){}
+  if(duoAskWho && duoState() === 'none'){ duoAskWho = false; duoStart(); return; }
+  duoAskWho = false;
+  renderDuo();
+}
+duoMeSwitch && duoMeSwitch.addEventListener('click', (ev)=>{
+  const b = ev.target.closest('[data-me]');
+  if(!b) return;
+  playClick();
+  setMe(b.dataset.me);
+});
+
+function duoPickFilms(){
+  let pool = watchlist.filter(e => !isVetoed('w:' + e.id));
+  if(pool.length < 2) pool = watchlist.slice();
+  const picks = [];
+  while(picks.length < DUO_N && pool.length){
+    const e = weightedPick(pool);
+    picks.push(e);
+    pool = pool.filter(x => x !== e);
+  }
+  return picks.map(e => ({
+    id: e.id, title: e.title, year: e.year || '', poster: e.poster || null,
+    tmdbId: e.tmdbId || null, genres: entryGenres(e), note: e.description || '', overview: e.overview || '',
+  }));
+}
+function duoStart(){
+  if(!me) return;
+  if(watchlist.length < 2){ duoToast('Guardem pelo menos 2 filmes no "Quero ver" primeiro.'); return; }
+  playClick();
+  duoCommit({
+    id: Date.now().toString(36), at: Date.now(), by: me,
+    films: duoPickFilms(),
+    ready: { paulo:false, julia:false },
+    votes: { paulo:{}, julia:{} },
+    closed: false,
+  });
+}
+function duoReroll(){
+  playClick();
+  const next = duoClone();
+  next.films = duoPickFilms();
+  next.ready = { paulo:false, julia:false };
+  next.votes = { paulo:{}, julia:{} };
+  duoCommit(next, { films: next.films, ready: next.ready, votes: next.votes });
+}
+function duoSetReady(on){
+  if(!me) return;
+  playClick();
+  if(navigator.vibrate) navigator.vibrate(on ? [20, 30, 20] : 15);
+  const next = duoClone();
+  next.ready = Object.assign({ paulo:false, julia:false }, next.ready, { [me]: on });
+  duoCommit(next, { ['ready.' + me]: on });
+}
+function duoEnd(){
+  playClick();
+  const next = duoClone();
+  next.closed = true;
+  duoCommit(next, { closed: true });
+  closeDuoOverlay();
+}
+function duoVote(filmId, v){
+  const next = duoClone();
+  next.votes = next.votes || {};
+  next.votes[me] = Object.assign({}, next.votes[me], { [filmId]: v });
+  duoCommit(next, { [`votes.${me}.${filmId}`]: v });
+}
+
+// Capa e sinopse de cada filme da sessão (busca uma vez)
+const duoInfoCache = new Map();
+function duoInfo(f){
+  if(!duoInfoCache.has(f.id)){
+    duoInfoCache.set(f.id, getMovieInfo({ id: f.id, t: f.title, y: f.year || '', tmdbId: f.tmdbId || null })
+      .then(info => ({ src: f.poster || (info && info.found ? info.image : null), text: shortSynopsis(f.overview) || shortSynopsis(info && info.extract) || f.note || '' }))
+      .catch(() => ({ src: f.poster || null, text: f.note || '' })));
+  }
+  return duoInfoCache.get(f.id);
+}
+function duoPosterHtml(f, cls){
+  return `<div class="${cls}" data-fid="${escapeHtml(f.id)}"><span class="duo-ph">${escapeHtml(f.title)}</span></div>`;
+}
+// Preenche as capas que estiverem no container
+function duoFillPosters(root){
+  root.querySelectorAll('[data-fid]').forEach(el=>{
+    const f = duo && duo.films.find(x => String(x.id) === el.dataset.fid);
+    if(!f || el.querySelector('img')) return;
+    duoInfo(f).then(i => { if(i.src && !el.querySelector('img')) el.insertAdjacentHTML('beforeend', `<img src="${i.src}" alt="" draggable="false" onerror="this.remove()">`); });
+  });
+}
+
+let duoToastTimer = null;
+function duoToast(msg){
+  const el = document.getElementById('duoHint');
+  if(!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(duoToastTimer);
+  duoToastTimer = setTimeout(()=> el.classList.remove('show'), 3200);
+}
+
+function playerChip(who, statusHtml, on){
+  return `<div class="duo-player ${who[0]}${on ? ' on' : ''}${who === me ? ' me' : ''}">
+    <span class="duo-ava">${WHO_LABEL[who][0]}</span>
+    <span class="duo-pname">${WHO_LABEL[who]}${who === me ? ' <em>(você)</em>' : ''}</span>
+    <span class="duo-pstat">${statusHtml}</span>
+  </div>`;
+}
+
+let duoAutoOpened = null;  // id da sessão cuja votação já abriu sozinha
+let duoLastState = null;
+function renderDuo(){
+  if(!duoBody) return;
+  duoMeSwitch && duoMeSwitch.querySelectorAll('[data-me]').forEach(b => b.classList.toggle('active', b.dataset.me === me));
+  const st = duoState();
+  // A troca "Neste celular" só aparece depois que a sessão começa
+  if(duoMeSwitch) duoMeSwitch.hidden = st === 'none' || !me;
+
+  if(!me && (st !== 'none' || duoAskWho)){
+    duoBody.innerHTML = `
+      <div class="duo-card duo-hero">
+        <div class="duo-hero-icon">${iconHtml('users')}</div>
+        <h3>Quem está com este celular?</h3>
+        <p>A Sessão a dois precisa saber quem vota em cada aparelho.</p>
+        <div class="duo-who-big">
+          <button type="button" class="duo-who-btn p" data-me="paulo"><span class="duo-ava">P</span> Sou o Paulo</button>
+          <button type="button" class="duo-who-btn j" data-me="julia"><span class="duo-ava">J</span> Sou a Julia</button>
+        </div>
+        ${st === 'none' ? `<div class="duo-links"><button type="button" class="duo-link duo-cancel-who">Voltar</button></div>` : ''}
+      </div>`;
+  } else if(st === 'none'){
+    const sample = watchlist.slice().sort(()=> Math.random() - .5).slice(0, 5);
+    duoBody.innerHTML = `
+      <div class="duo-card duo-hero">
+        <div class="duo-fan">${sample.map((e, i) => `<div class="duo-fan-card" style="--k:${i - 2}">${e.poster ? `<img src="${e.poster}" alt="" onerror="this.remove()">` : ''}</div>`).join('')}</div>
+        <h3>Sessão a dois</h3>
+        <p>Cinco filmes da nossa lista. Cada um vota no seu celular, <b>sim</b>, <b>talvez</b> ou <b>não</b>, e o app mostra o que os dois querem ver.</p>
+        <button type="button" class="spin-btn duo-start">${iconHtml('sparkles')} Começar sessão</button>
+      </div>`;
+    // capas que ainda não têm imagem salva
+    duoBody.querySelectorAll('.duo-fan-card').forEach((el, i)=>{
+      const e = sample[i];
+      if(!e || e.poster) return;
+      listPosterOf(e).then(src => { if(src && !el.querySelector('img')) el.innerHTML = `<img src="${src}" alt="" onerror="this.remove()">`; });
+    });
+  } else if(st === 'lobby'){
+    const r = duo.ready || {};
+    const other = OTHER_OF[me];
+    duoBody.innerHTML = `
+      <div class="duo-card duo-lobby">
+        <div class="duo-kicker">Os ${duo.films.length} da noite</div>
+        <div class="duo-strip">${duo.films.map((f, i) => `<div class="duo-strip-item" style="--i:${i}">${duoPosterHtml(f, 'duo-mini')}<span>${escapeHtml(f.title)}</span></div>`).join('')}</div>
+        <div class="duo-players">
+          ${playerChip('paulo', r.paulo ? `${iconHtml('check')} Pronto` : '<i class="duo-wait"></i> Esperando', r.paulo)}
+          <span class="duo-heart">${iconHtml('heart')}</span>
+          ${playerChip('julia', r.julia ? `${iconHtml('check')} Pronto` : '<i class="duo-wait"></i> Esperando', r.julia)}
+        </div>
+        ${r[me]
+          ? `<button type="button" class="spin-btn duo-ready is-on" disabled><i class="duo-wait"></i> Esperando ${OTHER_OF[me] === 'julia' ? 'a Julia' : 'o Paulo'}</button>
+             <button type="button" class="duo-link duo-unready">Ainda não estou pronto</button>`
+          : `<button type="button" class="spin-btn duo-ready">${iconHtml('check')} Estou pronto</button>`}
+        <div class="duo-links">
+          <button type="button" class="duo-link duo-reroll">${iconHtml('rotate-ccw')} Trocar os filmes</button>
+          <button type="button" class="duo-link duo-end">${iconHtml('x')} Encerrar</button>
+        </div>
+        <p class="duo-fine">Quando ${other === 'julia' ? 'a Julia' : 'o Paulo'} também tocar em "Pronto" no celular, a votação abre nos dois.</p>
+      </div>`;
+    duoFillPosters(duoBody);
+  } else if(st === 'voting'){
+    const mine = duoCount(me), theirs = duoCount(OTHER_OF[me]), n = duo.films.length;
+    const meDone = mine >= n;
+    duoBody.innerHTML = `
+      <div class="duo-card duo-lobby">
+        <div class="duo-kicker">Votação em andamento</div>
+        <div class="duo-players">
+          ${playerChip('paulo', `${duoCount('paulo')}/${n}`, duoCount('paulo') >= n)}
+          <span class="duo-heart">${iconHtml('heart')}</span>
+          ${playerChip('julia', `${duoCount('julia')}/${n}`, duoCount('julia') >= n)}
+        </div>
+        <button type="button" class="spin-btn duo-open">${meDone ? `<i class="duo-wait"></i> Esperando ${OTHER_OF[me] === 'julia' ? 'a Julia' : 'o Paulo'} (${theirs}/${n})` : `${iconHtml('heart')} ${mine ? 'Continuar votando' : 'Começar a votar'}`}</button>
+        <div class="duo-links"><button type="button" class="duo-link duo-end">${iconHtml('x')} Encerrar</button></div>
+      </div>`;
+  } else {
+    const { rows } = duoResults();
+    const w = rows[0];
+    duoBody.innerHTML = `
+      <div class="duo-card duo-lobby duo-done">
+        <div class="duo-kicker">${w.match ? 'Deu match!' : 'O escolhido da noite'}</div>
+        <div class="duo-win-row">
+          ${duoPosterHtml(w.f, 'duo-mini big')}
+          <div>
+            <div class="duo-win-title">${escapeHtml(w.f.title)}</div>
+            <div class="duo-votes-mini">${voteChip('paulo', w.p)}${voteChip('julia', w.j)}</div>
+          </div>
+        </div>
+        <button type="button" class="spin-btn duo-open">${iconHtml('sparkles')} Ver resultado</button>
+        <div class="duo-links">
+          <button type="button" class="duo-link duo-new">${iconHtml('rotate-ccw')} Nova sessão</button>
+          <button type="button" class="duo-link duo-end">${iconHtml('x')} Fechar</button>
+        </div>
+      </div>`;
+    duoFillPosters(duoBody);
+    recordDuoHistory();
+  }
+
+  // A votação abre sozinha nos dois celulares quando os dois ficam prontos
+  if(st === 'voting' && duoAutoOpened !== duo.id && activeTab === 'roleta' && rouletteMode === 'duo' && !duoOv.open){
+    duoAutoOpened = duo.id;
+    openDuoOverlay();
+  }
+  if(duoOv.open) updateDuoOverlay(st);
+  duoLastState = st;
+}
+
+function voteChip(who, v){
+  return `<span class="vote-chip ${v || 'none'}"><span class="rate-dot ${who[0]}"></span>${WHO_LABEL[who]} ${v ? iconHtml(VOTE_ICON[v]) + ' ' + VOTE_LABEL[v] : '—'}</span>`;
+}
+
+function recordDuoHistory(){
+  if(!duo || duoHistory.some(h => h.id === duo.id)) return;
+  const { rows } = duoResults();
+  duoHistory.push({ id: duo.id, at: Date.now(), match: rows.some(r => r.match), winner: rows[0].f.title });
+  try{ localStorage.setItem(DUO_HISTORY_KEY, JSON.stringify(duoHistory.slice(-50))); }catch(e){}
+  queueAchCheck();
+}
+
+duoBody && duoBody.addEventListener('click', (ev)=>{
+  const t = ev.target.closest('button');
+  if(!t) return;
+  if(t.dataset.me) return setMe(t.dataset.me);
+  if(t.classList.contains('duo-cancel-who')){ duoAskWho = false; return renderDuo(); }
+  if(t.classList.contains('duo-start') || t.classList.contains('duo-new')){
+    if(!me){ duoAskWho = true; playClick(); return renderDuo(); }
+    return duoStart();
+  }
+  if(t.classList.contains('duo-ready') && !t.disabled) return duoSetReady(true);
+  if(t.classList.contains('duo-unready')) return duoSetReady(false);
+  if(t.classList.contains('duo-reroll')) return duoReroll();
+  if(t.classList.contains('duo-end')) return duoEnd();
+  if(t.classList.contains('duo-open')){ playClick(); return openDuoOverlay(); }
+});
+
+/* ---------- Tela cheia da votação ---------- */
+const duoOvEl = document.createElement('div');
+duoOvEl.className = 'duo-ov';
+duoOvEl.hidden = true;
+duoOvEl.innerHTML = `
+  <div class="duo-ov-bg" aria-hidden="true"><div class="duo-ov-bgimg a"></div><div class="duo-ov-bgimg b"></div></div>
+  <header class="duo-ov-top">
+    <button type="button" class="duo-ov-close" aria-label="Fechar">${iconHtml('chevron-down')}</button>
+    <div class="duo-dots"></div>
+    <div class="duo-partner"></div>
+  </header>
+  <div class="duo-ov-main"></div>`;
+document.body.appendChild(duoOvEl);
+const duoOvMain = duoOvEl.querySelector('.duo-ov-main');
+const duoOv = { open: false, view: null, index: -1, busy: false, bgFlip: false };
+
+function openDuoOverlay(){
+  if(!duo || duoOv.open) return;
+  duoOv.open = true;
+  duoOv.view = null;
+  duoOv.index = -1;
+  duoOvEl.hidden = false;
+  document.documentElement.classList.add('reveal-open');
+  void duoOvEl.offsetWidth;
+  duoOvEl.classList.add('in');
+  updateDuoOverlay(duoState());
+}
+function closeDuoOverlay(){
+  if(!duoOv.open) return;
+  duoOv.open = false;
+  duoOvEl.classList.remove('in');
+  duoOvEl.classList.add('out');
+  setTimeout(()=>{
+    if(duoOv.open) return;
+    duoOvEl.hidden = true;
+    duoOvEl.classList.remove('out');
+    duoOvMain.innerHTML = '';
+    duoOv.view = null;
+    document.documentElement.classList.remove('reveal-open');
+  }, 420);
+}
+duoOvEl.querySelector('.duo-ov-close').addEventListener('click', ()=>{ playClick(); closeDuoOverlay(); });
+document.addEventListener('keydown', (ev)=>{ if(ev.key === 'Escape' && duoOv.open) closeDuoOverlay(); });
+
+function setDuoBg(src){
+  duoOv.bgFlip = !duoOv.bgFlip;
+  const on = duoOvEl.querySelector(duoOv.bgFlip ? '.duo-ov-bgimg.a' : '.duo-ov-bgimg.b');
+  const off = duoOvEl.querySelector(duoOv.bgFlip ? '.duo-ov-bgimg.b' : '.duo-ov-bgimg.a');
+  on.style.backgroundImage = src ? `url("${src}")` : 'none';
+  on.classList.add('on');
+  off.classList.remove('on');
+}
+
+function updateDuoOverlay(st){
+  if(!duoOv.open) return;
+  if(st === 'none' || st === 'lobby'){ closeDuoOverlay(); return; }
+  const n = duo.films.length;
+  const other = OTHER_OF[me];
+  duoOvEl.querySelector('.duo-partner').innerHTML = `<span class="rate-dot ${other[0]}"></span>${WHO_LABEL[other]} ${Math.min(duoCount(other), n)}/${n}`;
+  const myVotes = duoVotes(me);
+  duoOvEl.querySelector('.duo-dots').innerHTML = duo.films.map((f, i) =>
+    `<i class="${myVotes[f.id] ? 'v-' + myVotes[f.id] : ''}${i === duoOv.index && duoOv.view === 'vote' ? ' cur' : ''}"></i>`).join('');
+
+  if(st === 'result'){
+    if(duoOv.view !== 'result') showDuoResult();
+    return;
+  }
+  const nextIdx = duo.films.findIndex(f => !myVotes[f.id]);
+  if(nextIdx === -1){
+    if(duoOv.view !== 'wait') showDuoWait();
+    else updateDuoWait();
+    return;
+  }
+  if(duoOv.view !== 'vote') showDuoVote(nextIdx);
+}
+
+/* Votação: pilha de pôsteres. O de cima pode ser arrastado (direita =
+   sim, esquerda = não, pra cima = talvez) ou votado nos botões. */
+function showDuoVote(idx){
+  duoOv.view = 'vote';
+  duoOv.index = idx;
+  duoOvMain.innerHTML = `
+    <div class="duo-deck"></div>
+    <div class="duo-info"></div>
+    <div class="duo-vbtns">
+      <button type="button" class="duo-vbtn nao" data-v="nao" aria-label="Não">${iconHtml('x')}<span>Não</span></button>
+      <button type="button" class="duo-vbtn talvez" data-v="talvez" aria-label="Talvez">${iconHtml('meh')}<span>Talvez</span></button>
+      <button type="button" class="duo-vbtn sim" data-v="sim" aria-label="Sim">${iconHtml('heart')}<span>Sim</span></button>
+    </div>`;
+  buildDeck(idx, true);
+  duoOvMain.querySelector('.duo-vbtns').addEventListener('click', (ev)=>{
+    const b = ev.target.closest('.duo-vbtn');
+    if(b) castDuoVote(b.dataset.v);
+  });
+  updateDuoOverlay(duoState());
+}
+
+function deckCardHtml(f, pos){
+  return `<div class="duo-pc" data-pos="${pos}" data-fid="${escapeHtml(f.id)}">
+    <span class="duo-ph">${escapeHtml(f.title)}</span>
+    <div class="duo-stamp sim">${iconHtml('heart')} Sim</div>
+    <div class="duo-stamp nao">${iconHtml('x')} Não</div>
+    <div class="duo-stamp talvez">${iconHtml('meh')} Talvez</div>
+  </div>`;
+}
+function buildDeck(idx, first){
+  const deck = duoOvMain.querySelector('.duo-deck');
+  const myVotes = duoVotes(me);
+  const queue = duo.films.filter((f, i) => i >= idx && !myVotes[f.id]).slice(0, 3);
+  deck.innerHTML = queue.map((f, k) => deckCardHtml(f, k)).reverse().join('');
+  duoFillPosters(deck);
+  const top = deck.querySelector('[data-pos="0"]');
+  if(top){
+    enableDeckDrag(top);
+    if(first) top.animate([{ transform: 'translateY(60px) scale(.86) rotate(-4deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 700, easing: SPRING_OPEN });
+  }
+  renderDuoInfo(queue[0], first);
+}
+function renderDuoInfo(f, first){
+  const info = duoOvMain.querySelector('.duo-info');
+  if(!f || !info) return;
+  const n = duo.films.length;
+  const pos = duo.films.indexOf(f) + 1;
+  const g = (f.genres || []).slice(0, 2);
+  info.innerHTML = `
+    <div class="duo-count">Filme ${pos} de ${n}</div>
+    <h2 class="duo-title">${escapeHtml(f.title)}</h2>
+    <div class="duo-meta">${[f.year ? escapeHtml(String(f.year)) : '', g.length ? genreTextHtml(g) : ''].filter(Boolean).join('<span class="sep">·</span>')}</div>
+    <p class="duo-syn"></p>`;
+  info.classList.remove('swap');
+  void info.offsetWidth;
+  info.classList.add('swap');
+  duoInfo(f).then(i=>{
+    const p = info.querySelector('.duo-syn');
+    if(p && duoOvMain.querySelector('.duo-pc[data-pos="0"]')?.dataset.fid === String(f.id)) p.textContent = i.text || '';
+    setDuoBg(i.src);
+  });
+}
+
+function castDuoVote(v, fromDrag){
+  if(duoOv.busy) return;
+  const deck = duoOvMain.querySelector('.duo-deck');
+  const top = deck && deck.querySelector('.duo-pc[data-pos="0"]');
+  if(!top) return;
+  const f = duo.films.find(x => String(x.id) === top.dataset.fid);
+  if(!f) return;
+  duoOv.busy = true;
+  playTone(v === 'sim' ? 880 : v === 'talvez' ? 660 : 420, .09, { type:'sine', vol:.05 });
+  if(navigator.vibrate) navigator.vibrate(v === 'sim' ? [15, 30, 15] : 18);
+  top.classList.add('show-' + v);
+  const btn = duoOvMain.querySelector(`.duo-vbtn[data-v="${v}"]`);
+  if(btn){ btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop'); }
+  const cur = fromDrag || getComputedStyle(top).transform;
+  const out = v === 'sim' ? 'translate3d(130vw, -40px, 0) rotate(28deg)'
+    : v === 'nao' ? 'translate3d(-130vw, -40px, 0) rotate(-28deg)'
+    : 'translate3d(0, -110vh, 0) rotate(-4deg) scale(.9)';
+  const fly = top.animate([{ transform: cur === 'none' ? 'none' : cur }, { transform: out }], { duration: 560, easing: 'cubic-bezier(.4,.1,.6,1)', fill: 'forwards' });
+  // a próxima sobe pro topo
+  deck.querySelectorAll('.duo-pc').forEach(c => { if(c !== top) c.dataset.pos = String(Number(c.dataset.pos) - 1); });
+  const nextTop = deck.querySelector('.duo-pc[data-pos="0"]');
+  if(nextTop){
+    const nf = duo.films.find(x => String(x.id) === nextTop.dataset.fid);
+    setTimeout(()=> renderDuoInfo(nf), 120);
+  }
+  let finished = false;
+  const done = ()=>{
+    if(finished) return;
+    finished = true;
+    top.remove();
+    duoOv.busy = false;
+    duoVote(f.id, v);   // renderDuo → updateDuoOverlay cuida do resto
+    const nt = deck.querySelector('.duo-pc[data-pos="0"]');
+    if(nt){
+      enableDeckDrag(nt);
+      // completa a pilha
+      const myVotes = duoVotes(me);
+      const shown = [...deck.querySelectorAll('.duo-pc')].map(c => c.dataset.fid);
+      const more = duo.films.find(x => !myVotes[x.id] && !shown.includes(String(x.id)));
+      if(more && shown.length < 3){
+        deck.insertAdjacentHTML('afterbegin', deckCardHtml(more, shown.length));
+        duoFillPosters(deck);
+      }
+    }
+  };
+  fly.finished.then(done).catch(done);
+  setTimeout(done, 800);
+}
+
+function enableDeckDrag(card){
+  let d = null;
+  const deck = card.parentElement;
+  card.addEventListener('pointerdown', (e)=>{
+    if(duoOv.busy || e.button > 0) return;
+    d = { id: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0 };
+    card.setPointerCapture(e.pointerId);
+    card.classList.add('dragging');
+  });
+  card.addEventListener('pointermove', (e)=>{
+    if(!d || e.pointerId !== d.id) return;
+    d.dx = e.clientX - d.sx; d.dy = e.clientY - d.sy;
+    const rot = d.dx / 18;
+    card.style.transform = `translate3d(${d.dx}px, ${d.dy * .6}px, 0) rotate(${rot}deg)`;
+    const w = deck.clientWidth || 300;
+    const pSim = Math.max(0, d.dx) / (w * .35), pNao = Math.max(0, -d.dx) / (w * .35), pTal = Math.max(0, -d.dy) / 140;
+    const dom = Math.max(pSim, pNao, pTal);
+    card.style.setProperty('--sim', dom === pSim ? Math.min(1, pSim) : 0);
+    card.style.setProperty('--nao', dom === pNao ? Math.min(1, pNao) : 0);
+    card.style.setProperty('--talvez', dom === pTal && Math.abs(d.dy) > Math.abs(d.dx) ? Math.min(1, pTal) : 0);
+  });
+  const end = (e)=>{
+    if(!d || e.pointerId !== d.id) return;
+    const { dx, dy } = d;
+    d = null;
+    card.classList.remove('dragging');
+    const w = deck.clientWidth || 300;
+    let v = null;
+    if(dx > w * .3) v = 'sim';
+    else if(dx < -w * .3) v = 'nao';
+    else if(dy < -110 && Math.abs(dy) > Math.abs(dx)) v = 'talvez';
+    if(v){ castDuoVote(v, card.style.transform); return; }
+    const from = card.style.transform || 'none';
+    card.style.transform = '';
+    ['--sim', '--nao', '--talvez'].forEach(p => card.style.removeProperty(p));
+    card.animate([{ transform: from }, { transform: 'none' }], { duration: 520, easing: SPRING_OPEN });
+  };
+  card.addEventListener('pointerup', end);
+  card.addEventListener('pointercancel', end);
+}
+
+/* Esperando o outro terminar */
+function showDuoWait(){
+  duoOv.view = 'wait';
+  const other = OTHER_OF[me];
+  duoOvMain.innerHTML = `
+    <div class="duo-wait-view">
+      <div class="duo-wait-ring ${other[0]}">
+        <svg viewBox="0 0 100 100"><circle class="t" cx="50" cy="50" r="44"/><circle class="f" cx="50" cy="50" r="44" pathLength="100"/></svg>
+        <span class="duo-ava big">${WHO_LABEL[other][0]}</span>
+      </div>
+      <h2>Você terminou!</h2>
+      <p class="duo-wait-txt"></p>
+      <div class="duo-my-votes">${duo.films.map(f => `<div class="duo-mv">${duoPosterHtml(f, 'duo-mini')}<span class="vote-dot ${duoVotes(me)[f.id]}">${iconHtml(VOTE_ICON[duoVotes(me)[f.id]] || 'x')}</span></div>`).join('')}</div>
+    </div>`;
+  duoFillPosters(duoOvMain);
+  duoOvMain.querySelector('.duo-wait-view').animate([{ opacity: 0, transform: 'translateY(30px)' }, { opacity: 1, transform: 'none' }], { duration: 600, easing: SPRING_OPEN });
+  updateDuoWait();
+}
+function updateDuoWait(){
+  const other = OTHER_OF[me];
+  const n = duo.films.length, c = Math.min(duoCount(other), n);
+  const ring = duoOvMain.querySelector('.duo-wait-ring .f');
+  if(ring) ring.style.strokeDashoffset = String(100 - (c / n) * 100);
+  const txt = duoOvMain.querySelector('.duo-wait-txt');
+  if(txt) txt.innerHTML = `Esperando ${other === 'julia' ? 'a Julia' : 'o Paulo'} votar… <b>${c}/${n}</b>`;
+}
+
+/* Resultado: o vencedor cresce no meio, os outros entram em fila */
+function showDuoResult(){
+  duoOv.view = 'result';
+  const { rows, tie, nothing } = duoResults();
+  const w = rows[0];
+  const kicker = w.match ? 'Deu match!' : nothing ? 'Ninguém se animou…' : tie ? 'Empate, e o app desempatou' : 'O escolhido da noite';
+  duoOvMain.innerHTML = `
+    <div class="duo-result">
+      <div class="duo-res-kicker${w.match ? ' match' : ''}">${w.match ? iconHtml('heart') : iconHtml('sparkles')} ${kicker}</div>
+      <div class="duo-res-poster">${duoPosterHtml(w.f, 'duo-res-art')}</div>
+      <h2 class="duo-res-title">${escapeHtml(w.f.title)}</h2>
+      <div class="duo-votes-mini">${voteChip('paulo', w.p)}${voteChip('julia', w.j)}</div>
+      <div class="duo-res-actions">
+        <button type="button" class="duo-res-btn ghost duo-res-new">${iconHtml('rotate-ccw')} Nova sessão</button>
+        <button type="button" class="duo-res-btn duo-res-watch">${iconHtml('popcorn')} Assistir</button>
+      </div>
+      <div class="duo-res-list">${rows.slice(1).map((r, k) => `
+        <div class="duo-res-row" style="--k:${k}">
+          ${duoPosterHtml(r.f, 'duo-mini')}
+          <div class="duo-res-name">${escapeHtml(r.f.title)}${r.match ? ` <em>match</em>` : ''}</div>
+          <div class="duo-res-votes">${['paulo', 'julia'].map(who => `<span class="vote-dot ${r[who[0]] || ''} ${who[0]}" title="${WHO_LABEL[who]}: ${VOTE_LABEL[r[who[0]]] || '—'}">${iconHtml(VOTE_ICON[r[who[0]]] || 'x')}</span>`).join('')}</div>
+        </div>`).join('')}
+      </div>
+    </div>`;
+  duoFillPosters(duoOvMain);
+  duoInfo(w.f).then(i => setDuoBg(i.src));
+  const poster = duoOvMain.querySelector('.duo-res-poster');
+  poster.animate([
+    { transform: 'perspective(1000px) rotateY(-90deg) scale(.7)', opacity: 0 },
+    { transform: 'perspective(1000px) rotateY(0deg) scale(1)', opacity: 1 },
+  ], { duration: 1100, easing: SPRING_OPEN });
+  duoOvMain.querySelector('.duo-result').classList.add('in');
+  setTimeout(()=>{
+    if(duoOv.view !== 'result') return;
+    burstConfetti(poster, w.match ? ['#f07ab4', '#ff9ccb', '#ffffff', '#9a97ff', '#7fd3ac'] : THEME_CONFETTI.lista);
+    flareBurst(poster);
+    playChime();
+    if(navigator.vibrate) navigator.vibrate([30, 40, 70]);
+  }, 520);
+  duoOvMain.querySelector('.duo-res-new').addEventListener('click', ()=>{ closeDuoOverlay(); setTimeout(duoStart, 300); });
+  duoOvMain.querySelector('.duo-res-watch').addEventListener('click', ()=>{
+    playClick();
+    const entry = watchlist.find(e => String(e.id) === String(w.f.id));
+    closeDuoOverlay();
+    if(entry) setTimeout(()=> openMovieView(entry, 'watchlist'), 380);
+  });
+  recordDuoHistory();
+}
+
+/* =====================================================
+   CONQUISTAS — metas calculadas a partir do diário, do
+   Oscar, da lista e das sessões a dois. Quando uma nova é
+   desbloqueada, aparece um aviso no topo (uma vez por aparelho).
+===================================================== */
+const ACH_SEEN_KEY = 'cinema-pj-ach-seen';
+const ACH_OPEN_KEY = 'cinema-pj-ach-all';
+
+function achStats(){
+  const year = new Date().getFullYear();
+  const dated = diario.filter(e => (e.addedAt || 0) > REAL_DATE_MIN);
+  const g = {};
+  diario.forEach(e => entryGenres(e).forEach(id => { g[id] = (g[id] || 0) + 1; }));
+  const both = diario.filter(e => e.notaPaulo != null && e.notaJulia != null);
+  // terror por outubro
+  const octHorror = {};
+  dated.forEach(e => {
+    const d = new Date(e.addedAt);
+    if(d.getMonth() === 9 && entryGenres(e).includes('terror')) octHorror[d.getFullYear()] = (octHorror[d.getFullYear()] || 0) + 1;
+  });
+  // filmes no mesmo dia
+  const perDay = {};
+  dated.forEach(e => { const d = new Date(e.addedAt - 5 * 3600e3); const k = d.toDateString(); perDay[k] = (perDay[k] || 0) + 1; });
+  // semanas seguidas
+  const weeks = [...new Set(dated.map(e => Math.floor((e.addedAt - 4 * 864e5) / (7 * 864e5))))].sort((a, b) => a - b);
+  let streak = weeks.length ? 1 : 0, best = streak;
+  for(let i = 1; i < weeks.length; i++){ streak = weeks[i] === weeks[i - 1] + 1 ? streak + 1 : 1; best = Math.max(best, streak); }
+  const monthsThisYear = new Set(dated.filter(e => new Date(e.addedAt).getFullYear() === year).map(e => new Date(e.addedAt).getMonth())).size;
+  const oscarDecades = new Set(MOVIES.filter(m => isWatched(m.id)).map(decadeOf)).size;
+  const allDecades = new Set(MOVIES.map(decadeOf)).size;
+  const favs = favoritos.filter(f => f && (f.title || f.poster)).length;
+  return {
+    year,
+    n: diario.length,
+    nYear: dated.filter(e => new Date(e.addedAt).getFullYear() === year).length,
+    monthsThisYear,
+    oscar: watchedCount(),
+    oscarTotal: MOVIES.length,
+    oscarDecades, allDecades,
+    g,
+    genresDistinct: Object.keys(g).length,
+    octHorror: Math.max(0, ...Object.values(octHorror)),
+    cinema: diario.filter(e => e.where === 'Cinema').length,
+    casa: diario.filter(e => e.where === 'Casa').length,
+    perfect: both.filter(e => e.notaPaulo === 10 && e.notaJulia === 10).length,
+    same: both.filter(e => Math.abs(e.notaPaulo - e.notaJulia) < 0.05).length,
+    clash: both.some(e => Math.abs(e.notaPaulo - e.notaJulia) >= 4) ? 1 : 0,
+    bomb: diario.some(e => (e.notaPaulo != null && e.notaPaulo <= 3) || (e.notaJulia != null && e.notaJulia <= 3)) ? 1 : 0,
+    reviews: diario.filter(e => (e.obs || '').trim().length >= 40).length,
+    maxDay: Math.max(0, ...Object.values(perDay)),
+    weekStreak: best,
+    owl: dated.some(e => { const h = new Date(e.addedAt).getHours(); return h >= 0 && h < 5; }) ? 1 : 0,
+    favs,
+    list: watchlist.length,
+    duo: duoHistory.length,
+    duoMatch: duoHistory.filter(h => h.match).length,
+  };
+}
+
+function achList(){
+  const s = achStats();
+  const A = (id, icon, title, desc, cur, goal, group) => ({ id, icon, title, desc, cur: Math.min(cur, goal), goal, group, done: cur >= goal });
+  return [
+    A('first', 'clapperboard', 'Primeira sessão', 'Registrar o primeiro filme no diário', s.n, 1, 'Diário'),
+    A('n10', 'popcorn', 'Dezena', '10 filmes assistidos juntos', s.n, 10, 'Diário'),
+    A('n25', 'popcorn', 'Pipoca de estimação', '25 filmes juntos', s.n, 25, 'Diário'),
+    A('n50', 'trophy', 'Cinquentões', '50 filmes no diário', s.n, 50, 'Diário'),
+    A('n100', 'trophy', 'Centenário', '100 filmes juntos', s.n, 100, 'Diário'),
+    A('year50', 'calendar-heart', `50 em ${s.year}`, `50 filmes registrados em ${s.year}`, s.nYear, 50, 'Diário'),
+    A('months', 'calendar-heart', 'Um por mês', `Ver filme em todos os 12 meses de ${s.year}`, s.monthsThisYear, 12, 'Diário'),
+    A('streak4', 'flame', 'Sem pular semana', '4 semanas seguidas com filme', s.weekStreak, 4, 'Diário'),
+    A('marathon', 'tv', 'Maratona', '3 filmes no mesmo dia', s.maxDay, 3, 'Diário'),
+    A('owl', 'eye', 'Corujas', 'Registrar um filme de madrugada', s.owl, 1, 'Diário'),
+
+    A('osc10', 'trophy', 'Tapete vermelho', '10 vencedores do Oscar', s.oscar, 10, 'Oscar'),
+    A('oscHalf', 'trophy', 'Meio caminho da estatueta', `Metade dos ${s.oscarTotal} vencedores desde 1970`, s.oscar, Math.ceil(s.oscarTotal / 2), 'Oscar'),
+    A('oscAll', 'trophy', 'Todos os vencedores', `Os ${s.oscarTotal} vencedores desde 1970`, s.oscar, s.oscarTotal, 'Oscar'),
+    A('oscDec', 'clock', 'Viajantes do tempo', 'Um vencedor de cada década', s.oscarDecades, s.allDecades, 'Oscar'),
+
+    A('october', 'ghost', 'Outubro do medo', '10 terrores num mesmo outubro', s.octHorror, 10, 'Gêneros'),
+    A('horror25', 'ghost', 'Coração de aço', '25 filmes de terror', s.g.terror || 0, 25, 'Gêneros'),
+    A('comedy15', 'laugh', 'Crise de riso', '15 comédias', s.g.comedia || 0, 15, 'Gêneros'),
+    A('romance10', 'heart', 'Água com açúcar', '10 romances', s.g.romance || 0, 10, 'Gêneros'),
+    A('anim10', 'palette', 'Desenho animado', '10 animações', s.g.animacao || 0, 10, 'Gêneros'),
+    A('scifi10', 'rocket', 'Pra lá do espaço', '10 de ficção científica', s.g.ficcao || 0, 10, 'Gêneros'),
+    A('variety', 'compass', 'Cardápio variado', '10 gêneros diferentes', s.genresDistinct, 10, 'Gêneros'),
+
+    A('cinema10', 'clapperboard', 'Fila do cinema', '10 filmes no cinema', s.cinema, 10, 'Onde'),
+    A('casa25', 'sofa', 'Sofá oficial', '25 filmes em casa', s.casa, 25, 'Onde'),
+
+    A('perfect', 'star', 'Nota máxima', 'Um filme com 10 dos dois', s.perfect, 1, 'Notas'),
+    A('perfect5', 'star', 'Clássicos do casal', '5 filmes com 10 dos dois', s.perfect, 5, 'Notas'),
+    A('same10', 'scale', 'Mesma sintonia', '10 filmes com a mesma nota', s.same, 10, 'Notas'),
+    A('clash', 'swords', 'Briga feia', 'Discordar por 4 pontos ou mais', s.clash, 1, 'Notas'),
+    A('bomb', 'ban', 'Bomba!', 'Dar nota 3 ou menos pra um filme', s.bomb, 1, 'Notas'),
+    A('reviews20', 'notebook-pen', 'Críticos de cinema', '20 resenhas escritas', s.reviews, 20, 'Notas'),
+
+    A('favs', 'heart', 'Prateleira completa', 'Os 4 favoritos de cada um', s.favs, FAV_SLOTS * 2, 'Casal'),
+    A('list20', 'list', 'Lista sem fim', '20 filmes no "Quero ver"', s.list, 20, 'Casal'),
+    A('duo1', 'users', 'A dois', 'Terminar uma Sessão a dois', s.duo, 1, 'Casal'),
+    A('duo5', 'users', 'Rotina de casal', '5 Sessões a dois', s.duo, 5, 'Casal'),
+    A('duoMatch', 'sparkles', 'Deu match', 'Os dois votarem "sim" no mesmo filme', s.duoMatch, 1, 'Casal'),
+  ];
+}
+
+let achShowAll = localStorage.getItem(ACH_OPEN_KEY) === '1';
+function renderAchievements(){
+  const root = document.getElementById('achRoot');
+  if(!root) return;
+  const list = achList();
+  const done = list.filter(a => a.done);
+  const pct = Math.round(done.length / list.length * 100);
+  // a mais perto de sair (maior %)
+  const next = list.filter(a => !a.done).sort((a, b) => (b.cur / b.goal) - (a.cur / a.goal))[0];
+  // Fechado: só as 4 últimas conquistadas. Aberto: todas.
+  const dates = achDates();
+  const idx = id => list.findIndex(a => a.id === id);
+  const recent = done.slice().sort((a, b) => ((dates[b.id] || 0) - (dates[a.id] || 0)) || (idx(b.id) - idx(a.id)));
+  const ordered = recent.concat(list.filter(a => !a.done).sort((a, b) => (b.cur / b.goal) - (a.cur / a.goal)));
+  const visible = achShowAll ? ordered : recent.slice(0, 4);
+  root.innerHTML = `
+    <div class="ach-summary">
+      <div class="ach-ring" style="--p:${pct}">
+        <svg viewBox="0 0 100 100"><circle class="t" cx="50" cy="50" r="42"/><circle class="f" cx="50" cy="50" r="42" pathLength="100"/></svg>
+        <strong>${done.length}<small>/${list.length}</small></strong>
+      </div>
+      <div class="ach-sum-txt">
+        <span>Desbloqueadas</span>
+        ${next ? `<div class="ach-next">
+          <span class="ach-next-lbl">Mais perto</span>
+          <b>${escapeHtml(next.title)}</b>
+          <div class="ach-bar"><i style="width:${(next.cur / next.goal * 100).toFixed(1)}%"></i></div>
+          <span class="ach-next-n">${formatNum(next.cur)} de ${formatNum(next.goal)} · ${escapeHtml(next.desc)}</span>
+        </div>` : '<b>Vocês fizeram tudo!</b>'}
+      </div>
+    </div>
+    <div class="ach-grid">${visible.map((a, i) => `
+      <div class="ach${a.done ? ' done' : ''}" style="--i:${i}" title="${escapeHtml(a.desc)}">
+        <div class="ach-medal" style="--p:${(a.cur / a.goal * 100).toFixed(1)}">${iconHtml(a.icon)}</div>
+        <div class="ach-txt">
+          <b>${escapeHtml(a.title)}</b>
+          <span>${escapeHtml(a.desc)}</span>
+          ${a.done ? '' : `<em>${formatNum(a.cur)}/${formatNum(a.goal)}</em>`}
+        </div>
+      </div>`).join('')}
+    </div>
+    ${!achShowAll && !visible.length ? '<p class="profile-empty">A primeira conquista sai com o primeiro filme no diário.</p>' : ''}
+    <button type="button" class="ach-more">${achShowAll ? 'Mostrar menos' : `Ver todas as ${list.length}`} ${iconHtml('chevron-down')}</button>`;
+  root.classList.toggle('all', achShowAll);
+}
+document.getElementById('achRoot')?.addEventListener('click', (ev)=>{
+  if(!ev.target.closest('.ach-more')) return;
+  playClick();
+  achShowAll = !achShowAll;
+  try{ localStorage.setItem(ACH_OPEN_KEY, achShowAll ? '1' : '0'); }catch(e){}
+  renderAchievements();
+});
+
+// Aviso de conquista nova (no máximo um por vez; várias viram "+2")
+var achTimer = null, achReady = false;
+function queueAchCheck(){
+  clearTimeout(achTimer);
+  achTimer = setTimeout(checkAchievements, 900);
+}
+// Quando cada conquista saiu (por aparelho), pra mostrar as mais recentes
+const ACH_DATES_KEY = 'cinema-pj-ach-dates';
+function achDates(){
+  try{ return JSON.parse(localStorage.getItem(ACH_DATES_KEY) || '{}') || {}; }catch(e){ return {}; }
+}
+function stampAchDates(doneIds){
+  const d = achDates();
+  let changed = false;
+  doneIds.forEach(id => { if(!(id in d)){ d[id] = Date.now(); changed = true; } });
+  if(changed) try{ localStorage.setItem(ACH_DATES_KEY, JSON.stringify(d)); }catch(e){}
+}
+function checkAchievements(){
+  if(!achReady) return;
+  let seen = null;
+  try{ seen = JSON.parse(localStorage.getItem(ACH_SEEN_KEY) || 'null'); }catch(e){ seen = null; }
+  const done = achList().filter(a => a.done);
+  if(!Array.isArray(seen)){
+    // primeira vez neste aparelho: guarda o que já existe sem avisar
+    // (sem data, ficam atrás das que saírem daqui pra frente)
+    const d = achDates();
+    done.forEach(a => { if(!(a.id in d)) d[a.id] = 0; });
+    try{ localStorage.setItem(ACH_DATES_KEY, JSON.stringify(d)); }catch(e){}
+    try{ localStorage.setItem(ACH_SEEN_KEY, JSON.stringify(done.map(a => a.id))); }catch(e){}
+    if(activeTab === 'perfil') renderAchievements();
+    return;
+  }
+  stampAchDates(done.map(a => a.id));
+  if(activeTab === 'perfil') renderAchievements();
+  const fresh = done.filter(a => !seen.includes(a.id));
+  if(!fresh.length) return;
+  try{ localStorage.setItem(ACH_SEEN_KEY, JSON.stringify(seen.concat(fresh.map(a => a.id)))); }catch(e){}
+  showAchToast(fresh);
+}
+function showAchToast(fresh){
+  if(document.documentElement.classList.contains('reveal-open')){
+    setTimeout(()=> showAchToast(fresh), 1500);
+    return;
+  }
+  let el = document.getElementById('achToast');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'achToast';
+    el.className = 'ach-toast';
+    el.setAttribute('role', 'status');
+    document.body.appendChild(el);
+    el.addEventListener('click', ()=>{
+      el.classList.remove('show');
+      goToTab('perfil');
+      setTimeout(()=> document.getElementById('usAch')?.scrollIntoView({ behavior:'smooth', block:'start' }), 450);
+    });
+  }
+  const a = fresh[0];
+  el.innerHTML = `
+    <div class="ach-medal done-pop">${iconHtml(a.icon)}</div>
+    <div class="ach-toast-txt"><span>Conquista desbloqueada${fresh.length > 1 ? ` <em>+${fresh.length - 1}</em>` : ''}</span><b>${escapeHtml(a.title)}</b></div>`;
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+  setTimeout(()=> burstConfetti(el.querySelector('.ach-medal'), ['#f2b84b', '#ffd68a', '#ffffff', '#9a97ff', '#7fd3ac']), 350);
+  playChime();
+  clearTimeout(el._t);
+  el._t = setTimeout(()=> el.classList.remove('show'), 4600);
+}
+// Só começa a avisar depois que a nuvem teve tempo de chegar
+setTimeout(()=>{ achReady = true; checkAchievements(); }, 4500);
+
+/* =====================================================
+   PREENCHIMENTO AUTOMÁTICO — o que estiver faltando nos filmes
+   do Diário e do "Quero ver" (capa, sinopse curta, gêneros, ano)
+   vem do TMDB. O que vocês colocaram à mão nunca é trocado: só
+   campos vazios são preenchidos. Busca com nome incerto é pulada,
+   pra não gravar o filme errado.
+===================================================== */
+const BACKFILL_KEY = 'cinema-pj-backfill';
+let backfillTried = {};
+try{ backfillTried = JSON.parse(localStorage.getItem(BACKFILL_KEY) || '{}') || {}; }catch(e){ backfillTried = {}; }
+let backfillRunning = false;
+const hasVal = v => Array.isArray(v) ? v.length > 0 : (v != null && String(v).trim() !== '');
+
+function missingFields(e){
+  const m = [];
+  if(!hasVal(e.poster)) m.push('poster');
+  if(!hasVal(e.overview)) m.push('overview');
+  if(!entryGenres(e).length) m.push('genres');
+  if(!hasVal(e.year)) m.push('year');
+  if(!hasVal(e.tmdbId)) m.push('tmdbId');
+  return m;
+}
+// Filmes completados por uma versão antiga da busca são conferidos de novo
+// uma vez: se o filme casado estava errado, o que veio de lá é desfeito.
+const RECHECK_KEY = 'cinema-pj-backfill-recheck3';
+let backfillRechecked = {};
+try{ backfillRechecked = JSON.parse(localStorage.getItem(RECHECK_KEY) || '{}') || {}; }catch(e){ backfillRechecked = {}; }
+const needsRecheck = (kind, e) => (e.autoFilled || []).includes('tmdbId') && !backfillRechecked[kind + ':' + e.id];
+
+async function backfillMissing(){
+  if(backfillRunning || !tmdbEnabled()) return;
+  backfillRunning = true;
+  let changedLocal = false;
+  try{
+    const WEEK = 7 * 864e5;
+    const jobs = [
+      ...diario.map(e => ['diario', e]),
+      ...watchlist.map(e => ['watchlist', e]),
+    ].filter(([kind, e]) => e.title && (needsRecheck(kind, e) ||
+      (missingFields(e).length && !(Date.now() - (backfillTried[kind + ':' + e.id] || 0) < WEEK))));
+    const worker = async ()=>{
+      while(jobs.length){
+        const [kind, e] = jobs.shift();
+        const key = kind + ':' + e.id;
+        const recheck = needsRecheck(kind, e);
+        backfillTried[key] = Date.now();
+        if(recheck) backfillRechecked[key] = 1;
+        const list = kind === 'diario' ? diario : watchlist;
+        const cur = list.find(x => x.id === e.id);
+        if(!cur) continue;
+        // Na reconferência, finge que o que foi preenchido sozinho não existe
+        const auto = recheck ? (cur.autoFilled || []) : [];
+        const base = { ...cur };
+        auto.forEach(k => { base[k] = k === 'genres' ? [] : ''; });
+        let info = null;
+        try{ info = await getMovieInfo(lookupOf(base)); }catch(err){ continue; }
+        const ok = info && info.found && info.source === 'tmdb' && (base.tmdbId || info.confident);
+        const patch = {};
+        auto.forEach(k => { patch[k] = base[k]; });
+        const filled = [];
+        const put = (k, v) => { patch[k] = v; filled.push(k); };
+        if(ok){
+          if(!hasVal(base.poster) && info.image) put('poster', info.image);
+          if(!hasVal(base.overview) && info.extract){ const syn = shortSynopsis(info.extract); if(syn) put('overview', syn); }
+          if(!entryGenres(base).length && info.genres && info.genres.length) put('genres', info.genres);
+          if(!hasVal(base.year) && info.year) put('year', info.year);
+          if(!hasVal(base.tmdbId) && info.tmdbId) put('tmdbId', info.tmdbId);
+        }
+        const same = (x, y) => JSON.stringify(x ?? '') === JSON.stringify(y ?? '');
+        if(Object.keys(patch).every(k => same(patch[k], cur[k]))) continue;
+        patch.autoFilled = recheck ? filled : [...new Set((cur.autoFilled || []).concat(filled))];
+        Object.assign(cur, patch);
+        if(cloudEnabled){
+          updateDoc(doc(kind === 'diario' ? diarioColRef : watchlistColRef, cur.id), patch)
+            .catch(err => logCloudError('Falha ao completar dados de um filme', err));
+        } else {
+          changedLocal = true;
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+  } finally {
+    backfillRunning = false;
+    try{
+      localStorage.setItem(BACKFILL_KEY, JSON.stringify(backfillTried));
+      localStorage.setItem(RECHECK_KEY, JSON.stringify(backfillRechecked));
+    }catch(e){}
+    if(changedLocal){
+      saveDiarioLocal();
+      saveWatchlistLocal();
+      renderDiario(); updateDiarioStats();
+      renderWatchlist(); updateWatchlistStats();
+    }
   }
 }
 
@@ -4474,3 +6525,16 @@ refreshTmdbUi();
 // pode impedir a sincronização com a nuvem logo abaixo.
 try{ setActiveTab(activeTab); }catch(err){ console.error('Falha ao abrir a aba inicial:', err); }
 initCloudSync();
+
+// Folhas arrastáveis (registradas no fim: aqui todas as janelas já existem)
+[
+  [diarioModalOverlay, ()=> closeDiarioModal()],
+  [watchlistModalOverlay, ()=> closeWatchlistModal()],
+  [favModalOverlay, ()=> closeFavModal()],
+  [settingsOverlay, ()=> closeSettings()],
+  [memoryOverlay, ()=> closeMemory()],
+].forEach(([ov, close]) => { if(ov) enableSheetDrag(ov, ()=> dismissSheet(ov, close)); });
+enableSheetDrag(movieViewOverlay, ()=>{
+  if(flyEnabled()) closeMovieView();
+  else dismissSheet(movieViewOverlay, ()=> closeMovieView(true));
+});
