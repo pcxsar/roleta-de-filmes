@@ -1884,7 +1884,17 @@ const diarioSearch = document.getElementById('diarioSearch');
 let activeDiarioSort = 'recent';
 
 const DIARIO_VIEW_KEY = 'cinema-pj-diario-view';
-let diarioView = localStorage.getItem(DIARIO_VIEW_KEY) || 'list';
+// Capas (mural) é o padrão. Uma vez só, a escolha antiga é trocada pelas
+// capas; depois disso vale o que vocês escolherem nos botões.
+const VIEW_DEFAULT_FLAG = 'cinema-pj-view-default-capas';
+if(!localStorage.getItem(VIEW_DEFAULT_FLAG)){
+  try{
+    localStorage.setItem('cinema-pj-diario-view', 'mural');
+    localStorage.setItem('cinema-pj-watchlist-view', 'mural');
+    localStorage.setItem(VIEW_DEFAULT_FLAG, '1');
+  }catch(e){}
+}
+let diarioView = localStorage.getItem(DIARIO_VIEW_KEY) || 'mural';
 let diarioReorderMode = false;
 
 function primaryGenreColor(e){
@@ -1938,9 +1948,11 @@ function renderDiario(){
     const card = document.createElement('div');
 
     const isPerfect = media === 10;
+    // Borda: dourada brilhante na nota 10, verde de 9 pra cima
+    const scoreCls = isPerfect ? ' perfect-score' : (media != null && media >= 9 ? ' high-score' : '');
 
     if(diarioView === 'mural'){
-      card.className = 'mural-card' + (isPerfect ? ' perfect-score' : '');
+      card.className = 'mural-card' + scoreCls;
       card.innerHTML = `
         <div class="mural-poster"><div class="skeleton-poster"></div></div>
         ${media!=null ? `<div class="mural-media-badge${isPerfect ? ' perfect' : ''}">${isPerfect ? iconHtml('star')+' ' : ''}${formatNum(media)}</div>` : ''}
@@ -1957,7 +1969,7 @@ function renderDiario(){
       return;
     }
 
-    card.className = 'movie-card' + (isPerfect ? ' perfect-score' : '');
+    card.className = 'movie-card' + scoreCls;
     const lineParts = [];
     if(e.year) lineParts.push(escapeHtml(String(e.year)));
     if(e.where) lineParts.push(`${iconHtml(e.where === 'Cinema' ? 'clapperboard' : 'sofa')}${e.where === 'Cinema' ? 'Cinema' : 'Em casa'}`);
@@ -2495,7 +2507,7 @@ function findDuplicateWatchlist(title, excludeId){
 }
 
 const WATCHLIST_VIEW_KEY = 'cinema-pj-watchlist-view';
-let watchlistView = localStorage.getItem(WATCHLIST_VIEW_KEY) || 'list';
+let watchlistView = localStorage.getItem(WATCHLIST_VIEW_KEY) || 'mural';
 let watchlistReorderMode = false;
 
 const watchlistGrid = document.getElementById('watchlistGrid');

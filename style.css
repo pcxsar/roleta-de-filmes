@@ -3536,3 +3536,32 @@ html.reveal-open .fab{opacity:0 !important; pointer-events:none !important;}
 .view-overlay .fly-cover{z-index:0;}
 .view-card.flying{background:transparent !important;}
 .view-card.flying .view-cover-fade{visibility:hidden;}
+
+/* Bordas por nota (v36): dourada brilhante no 10, verde no 9+.
+   Desenhadas num ::after por cima da capa (a sombra interna do card
+   ficaria escondida atrás da imagem). */
+.mural-card.perfect-score::after, .mural-card.high-score::after,
+.movie-card.perfect-score .m-poster::after, .movie-card.high-score .m-poster::after{
+  content:''; position:absolute; inset:0; z-index:3;
+  border-radius:inherit; pointer-events:none;
+}
+.mural-card.perfect-score{
+  box-shadow:0 0 0 1px rgba(255,214,120,.55), 0 0 22px -2px rgba(242,184,75,.65), 0 16px 30px -18px rgba(0,0,0,.95);
+}
+.mural-card.perfect-score::after, .movie-card.perfect-score .m-poster::after{
+  box-shadow:inset 0 0 0 2px #ffd36e, inset 0 0 14px rgba(255,200,90,.45);
+}
+.mural-card.high-score::after, .movie-card.high-score .m-poster::after{
+  box-shadow:inset 0 0 0 2px var(--mint-2);
+}
+.movie-card.perfect-score .m-poster, .movie-card.high-score .m-poster{position:relative;}
+.movie-card.perfect-score .m-poster{
+  box-shadow:0 0 0 1px rgba(255,214,120,.55), 0 0 16px -2px rgba(242,184,75,.65), 0 12px 22px -12px rgba(0,0,0,.95);
+}
+@media (hover:hover){
+  .mural-card.perfect-score:hover{box-shadow:0 0 0 1px rgba(255,214,120,.7), 0 0 28px 0 rgba(242,184,75,.7), 0 24px 40px -18px rgba(0,0,0,.95);}
+}
+/* Enquanto a capa voa pra tela do filme, a moldura sai junto com ela */
+.mural-card:has(> .mural-poster[style*="hidden"])::after,
+.movie-card .m-poster[style*="hidden"]::after{opacity:0;}
+.mural-card.perfect-score:has(> .mural-poster[style*="hidden"]){box-shadow:none;}
