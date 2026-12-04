@@ -207,6 +207,34 @@ function iconHtml(name, cls){
 }
 const posterPlaceholderHTML = `<div class="r-poster-placeholder">${iconHtml('clapperboard')}</div>`;
 
+/* Capas leves. As capas que vocês enviaram ficam guardadas como texto
+   (data:...base64) dentro do filme — cada uma com dezenas de KB. Colar
+   esse texto na página a cada desenho das listas pesava muito. Aqui
+   cada uma vira, uma vez só, um arquivo de imagem na memória (blob:),
+   e a página só leva o endereço curto dele. As do TMDB usam um tamanho
+   menor nas listas (a tela do filme continua com a grande). */
+const blobPosterCache = new Map();
+function posterSrc(src, size){
+  if(!src) return src;
+  src = String(src);
+  if(src.startsWith('data:')){
+    const comma = src.indexOf(',');
+    if(comma < 0 || !/;base64$/i.test(src.slice(0, comma))) return src;
+    let url = blobPosterCache.get(src);
+    if(!url){
+      try{
+        const bin = atob(src.slice(comma + 1));
+        const bytes = new Uint8Array(bin.length);
+        for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        url = URL.createObjectURL(new Blob([bytes], { type: src.slice(5, comma).split(';')[0] || 'image/jpeg' }));
+      }catch(e){ url = src; }
+      blobPosterCache.set(src, url);
+    }
+    return url;
+  }
+  return size ? src.replace(/(image\.tmdb\.org\/t\/p\/)w\d+\//, `$1${size}/`) : src;
+}
+
 /* =====================================================
    Categorias de filme (usadas no Diário e na watchlist)
 ===================================================== */
@@ -724,8 +752,12 @@ function providersHtml(data){
 const posterColorCache = new Map();
 const posterColorDone = new Map(); // cores já calculadas (dá pra usar na hora)
 
+// A cor é a mesma em qualquer tamanho da capa do TMDB: guarda por uma
+// chave sem o tamanho e calcula a partir da menor (carrega mais rápido)
+function colorKey(src){ return src ? String(src).replace(/(image\.tmdb\.org\/t\/p\/)w\d+\//, '$1w185/') : src; }
 function posterColor(src){
   if(!src) return Promise.resolve(null);
+  src = colorKey(src);
   if(posterColorCache.has(src)) return posterColorCache.get(src);
   const job = new Promise((resolve)=>{
     const img = new Image();
@@ -798,7 +830,7 @@ function applyTint(el, src){
     el.style.setProperty('--tint-glow', c.glow);
     el.classList.add('tinted');
   };
-  if(posterColorDone.has(src)) paint(posterColorDone.get(src));
+  if(posterColorDone.has(colorKey(src))) paint(posterColorDone.get(colorKey(src)));
   else posterColor(src).then(paint);
 }
 function clearTint(el){
@@ -1065,7 +1097,7 @@ function lazyLoadPoster(wrapEl, movieLike, imgClass){
       o.unobserve(en.target);
       getMovieInfo(movieLike).then(info=>{
         if(info && info.found && info.image){
-          wrapEl.innerHTML = `<img class="${imgClass}" src="${info.image}" alt="${escapeHtml(movieLike.t)}" loading="lazy" onerror="handlePosterError(this)">`;
+          wrapEl.innerHTML = `<img class="${imgClass}" src="${posterSrc(info.image, imgClass === 'm-poster-img' ? 'w185' : 'w342')}" decoding="async" alt="${escapeHtml(movieLike.t)}" loading="lazy" onerror="handlePosterError(this)">`;
         } else {
           wrapEl.innerHTML = posterPlaceholderHTML;
         }
@@ -1285,7 +1317,7 @@ function createReel(root, opts){
 // Capa de um vencedor do Oscar (a enviada no Diário tem prioridade)
 function oscarPosterOf(m){
   const linked = diario.find(e => e.oscarId === m.id && e.poster);
-  if(linked) return Promise.resolve(linked.poster);
+  if(linked) return Promise.resolve(posterSrc(linked.poster));
   return getMovieInfo(m).then(info => info && info.found && info.image ? info.image : null).catch(()=> null);
 }
 const oscarReel = createReel(document.getElementById('oscarReel'), {
@@ -1596,7 +1628,7 @@ function renderGrid(){
     const posterEl = card.querySelector('.m-poster');
     const linkedEntry = diario.find(e => e.oscarId === m.id && e.poster);
     if(linkedEntry){
-      posterEl.innerHTML = `<img class="m-poster-img" src="${linkedEntry.poster}" alt="${escapeHtml(m.t)}" loading="lazy">`;
+      posterEl.innerHTML = `<img class="m-poster-img" src="${posterSrc(linkedEntry.poster, 'w185')}" decoding="async" alt="${escapeHtml(m.t)}" loading="lazy">`;
     } else {
       lazyLoadPoster(posterEl, m, 'm-poster-img');
     }
@@ -1924,7 +1956,7 @@ function renderDiario(){
       diarioGrid.appendChild(card);
       const posterEl = card.querySelector('.m-poster');
       if(e.poster){
-        posterEl.innerHTML = `<img class="m-poster-img" src="${e.poster}" alt="${escapeHtml(e.title)}" loading="lazy">`;
+        posterEl.innerHTML = `<img class="m-poster-img" src="${posterSrc(e.poster, 'w185')}" decoding="async" alt="${escapeHtml(e.title)}" loading="lazy">`;
       } else {
         lazyLoadPoster(posterEl, lookupOf(e), 'm-poster-img');
       }
@@ -1962,7 +1994,7 @@ function renderDiario(){
       diarioGrid.appendChild(card);
       const muralPosterEl = card.querySelector('.mural-poster');
       if(e.poster){
-        muralPosterEl.innerHTML = `<img src="${e.poster}" alt="${escapeHtml(e.title)}" loading="lazy">`;
+        muralPosterEl.innerHTML = `<img src="${posterSrc(e.poster, 'w342')}" decoding="async" alt="${escapeHtml(e.title)}" loading="lazy">`;
       } else {
         lazyLoadPoster(muralPosterEl, lookupOf(e), '');
       }
@@ -1986,7 +2018,7 @@ function renderDiario(){
     diarioGrid.appendChild(card);
     const posterEl = card.querySelector('.m-poster');
     if(e.poster){
-      posterEl.innerHTML = `<img class="m-poster-img" src="${e.poster}" alt="${escapeHtml(e.title)}" loading="lazy">`;
+      posterEl.innerHTML = `<img class="m-poster-img" src="${posterSrc(e.poster, 'w185')}" decoding="async" alt="${escapeHtml(e.title)}" loading="lazy">`;
     } else {
       lazyLoadPoster(posterEl, lookupOf(e), 'm-poster-img');
     }
@@ -2028,7 +2060,7 @@ function renderDiarioRecent(show){
     });
     diarioRecentRail.appendChild(card);
     const posterEl = card.querySelector('.recent-poster');
-    if(e.poster) posterEl.innerHTML = `<img src="${e.poster}" alt="${escapeHtml(e.title)}" loading="lazy">`;
+    if(e.poster) posterEl.innerHTML = `<img src="${posterSrc(e.poster, 'w342')}" decoding="async" alt="${escapeHtml(e.title)}" loading="lazy">`;
     else lazyLoadPoster(posterEl, lookupOf(e), '');
   });
   diarioRecentRail.scrollLeft = 0;
@@ -2565,7 +2597,7 @@ function renderWatchlist(){
       watchlistGrid.appendChild(card);
       const posterEl = card.querySelector('.m-poster');
       if(e.poster){
-        posterEl.innerHTML = `<img class="m-poster-img" src="${e.poster}" alt="${escapeHtml(e.title)}" loading="lazy">`;
+        posterEl.innerHTML = `<img class="m-poster-img" src="${posterSrc(e.poster, 'w185')}" decoding="async" alt="${escapeHtml(e.title)}" loading="lazy">`;
       } else {
         lazyLoadPoster(posterEl, lookupOf(e), 'm-poster-img');
       }
@@ -2599,7 +2631,7 @@ function renderWatchlist(){
       watchlistGrid.appendChild(card);
       const muralPosterEl = card.querySelector('.mural-poster');
       if(e.poster){
-        muralPosterEl.innerHTML = `<img src="${e.poster}" alt="${escapeHtml(e.title)}" loading="lazy">`;
+        muralPosterEl.innerHTML = `<img src="${posterSrc(e.poster, 'w342')}" decoding="async" alt="${escapeHtml(e.title)}" loading="lazy">`;
       } else {
         lazyLoadPoster(muralPosterEl, lookupOf(e), '');
       }
@@ -2625,7 +2657,7 @@ function renderWatchlist(){
     watchlistGrid.appendChild(card);
     const posterEl = card.querySelector('.m-poster');
     if(e.poster){
-      posterEl.innerHTML = `<img class="m-poster-img" src="${e.poster}" alt="${escapeHtml(e.title)}" loading="lazy">`;
+      posterEl.innerHTML = `<img class="m-poster-img" src="${posterSrc(e.poster, 'w185')}" decoding="async" alt="${escapeHtml(e.title)}" loading="lazy">`;
     } else {
       lazyLoadPoster(posterEl, lookupOf(e), 'm-poster-img');
     }
@@ -2891,9 +2923,9 @@ let viewingMovieKind = null; // 'diario' | 'watchlist' | 'favorito'
 
 function setMovieViewImage(src, title){
   movieViewPhoto.innerHTML = src
-    ? `<img src="${src}" alt="${escapeHtml(title)}" onerror="handlePosterError(this)">`
+    ? `<img src="${posterSrc(src)}" alt="${escapeHtml(title)}" onerror="handlePosterError(this)">`
     : posterPlaceholderHTML;
-  applyTint(movieViewCard, src);
+  applyTint(movieViewCard, posterSrc(src));
 }
 
 /* "Capa que voa": ao abrir um filme, o pôster do card viaja até a tela
@@ -3295,7 +3327,7 @@ function openMovieView(entry, kind, originEl){
   // A cor da página sai da capa: espera ela (no máximo um instante) pra
   // não trocar o fundo no meio da animação
   const tintSrc = (movieViewPhoto.querySelector('img') || {}).getAttribute ? movieViewPhoto.querySelector('img').getAttribute('src') : null;
-  if(canFly && tintSrc && !posterColorDone.has(tintSrc)){
+  if(canFly && tintSrc && !posterColorDone.has(colorKey(tintSrc))){
     let started = false;
     const go = ()=>{ if(!started){ started = true; start(); } };
     posterColor(tintSrc).then(go);
@@ -3634,7 +3666,7 @@ function weightedPick(pool){
 }
 
 function listPosterOf(item){
-  if(item.poster) return Promise.resolve(item.poster);
+  if(item.poster) return Promise.resolve(posterSrc(item.poster));
   return getMovieInfo(lookupOf(item)).then(info => info && info.found && info.image ? info.image : null).catch(()=> null);
 }
 const listReel = createReel(document.getElementById('listReel'), {
@@ -3710,7 +3742,7 @@ function showWatchlistResult(item){
   const tint = ()=>{};
   if(item.poster){
     tint(item.poster);
-    wrMedia.innerHTML = `<div class="r-poster-wrap"><img class="r-poster" src="${item.poster}" alt="${escapeHtml(item.title)}" onerror="handlePosterError(this)"></div><div class="r-synopsis">${descHtml}</div>`;
+    wrMedia.innerHTML = `<div class="r-poster-wrap"><img class="r-poster" src="${posterSrc(item.poster)}" alt="${escapeHtml(item.title)}" onerror="handlePosterError(this)"></div><div class="r-synopsis">${descHtml}</div>`;
   } else {
     tint(null);
     // Sem capa enviada à mão: tenta buscar uma automaticamente, igual já
@@ -3995,7 +4027,7 @@ function renderFavorites(){
         const posterEl = el.querySelector('.fav-poster');
         const poster = favoritePoster(f);
         if(poster){
-          posterEl.innerHTML = `<img src="${poster}" alt="${escapeHtml(f.title)}" loading="lazy" onerror="handlePosterError(this)">`;
+          posterEl.innerHTML = `<img src="${posterSrc(poster, 'w342')}" decoding="async" alt="${escapeHtml(f.title)}" loading="lazy" onerror="handlePosterError(this)">`;
         } else {
           lazyLoadPoster(posterEl, {id: f.diarioId || f.id, t: f.title, y: f.year || '', tmdbId: f.tmdbId || null}, '');
         }
@@ -4283,7 +4315,7 @@ function renderProfile(){
       topList.appendChild(row);
       const posterEl = row.querySelector('.m-poster');
       if(x.e.poster){
-        posterEl.innerHTML = `<img class="m-poster-img" src="${x.e.poster}" alt="${escapeHtml(x.e.title)}" loading="lazy">`;
+        posterEl.innerHTML = `<img class="m-poster-img" src="${posterSrc(x.e.poster, 'w185')}" decoding="async" alt="${escapeHtml(x.e.title)}" loading="lazy">`;
       } else {
         lazyLoadPoster(posterEl, lookupOf(x.e), 'm-poster-img');
       }
@@ -4321,7 +4353,7 @@ function renderProfile(){
       clashList.appendChild(row);
       const posterEl = row.querySelector('.m-poster');
       if(x.e.poster){
-        posterEl.innerHTML = `<img class="m-poster-img" src="${x.e.poster}" alt="${escapeHtml(x.e.title)}" loading="lazy">`;
+        posterEl.innerHTML = `<img class="m-poster-img" src="${posterSrc(x.e.poster, 'w185')}" decoding="async" alt="${escapeHtml(x.e.title)}" loading="lazy">`;
       } else {
         lazyLoadPoster(posterEl, lookupOf(x.e), 'm-poster-img');
       }
@@ -4535,7 +4567,7 @@ function showMemory(memory, preview){
     posterEl.innerHTML = src ? `<img src="${src}" alt="">` : posterPlaceholderHTML;
     applyTint(card, src);
   };
-  if(e.poster) show(e.poster);
+  if(e.poster) show(posterSrc(e.poster));
   else {
     posterEl.innerHTML = '<div class="skeleton-poster"></div>';
     getMovieInfo(lookupOf(e)).then(info => show(info && info.found ? info.image : null)).catch(()=> show(null));
@@ -4590,7 +4622,7 @@ function renderProfileExtras(){
   // Fundo da capa: mosaico desfocado das capas dos favoritos/melhores
   const bg = document.getElementById('profileBannerBg');
   const posters = favoritos.map(favoritePoster).concat(diario.filter(e => e.poster && computeMedia(e) >= 9).map(e => e.poster)).filter(Boolean).slice(0, 4);
-  bg.innerHTML = posters.map(src => `<span style="background-image:url('${src.replace(/'/g, '%27')}')"></span>`).join('');
+  bg.innerHTML = posters.map(src => `<span style="background-image:url('${posterSrc(src, 'w342').replace(/'/g, '%27')}')"></span>`).join('');
   bg.classList.toggle('has-posters', posters.length > 0);
 
   renderRatingChart();
@@ -4702,7 +4734,7 @@ const WR_MONTHS_SHORT = ['jan','fev','mar','abr','mai','jun','jul','ago','set','
 
 // Capa de um filme do Diário (enviada à mão ou busca automática)
 function wrPosterSrc(e){
-  if(e.poster) return Promise.resolve(e.poster);
+  if(e.poster) return Promise.resolve(posterSrc(e.poster));
   return getMovieInfo(lookupOf(e)).then(info => (info && info.found ? info.image : null)).catch(()=> null);
 }
 
@@ -5782,7 +5814,7 @@ function renderDuo(){
     const sample = watchlist.slice().sort(()=> Math.random() - .5).slice(0, 5);
     duoBody.innerHTML = `
       <div class="duo-card duo-hero">
-        <div class="duo-fan">${sample.map((e, i) => `<div class="duo-fan-card" style="--k:${i - 2}">${e.poster ? `<img src="${e.poster}" alt="" onerror="this.remove()">` : ''}</div>`).join('')}</div>
+        <div class="duo-fan">${sample.map((e, i) => `<div class="duo-fan-card" style="--k:${i - 2}">${e.poster ? `<img src="${posterSrc(e.poster, 'w342')}" decoding="async" alt="" onerror="this.remove()">` : ''}</div>`).join('')}</div>
         <h3>Sessão a dois</h3>
         <p>Cinco filmes da nossa lista. Cada um vota no seu celular, <b>sim</b>, <b>talvez</b> ou <b>não</b>, e o app mostra o que os dois querem ver.</p>
         <button type="button" class="spin-btn duo-start">${iconHtml('sparkles')} Começar sessão</button>

@@ -3565,3 +3565,25 @@ html.reveal-open .fab{opacity:0 !important; pointer-events:none !important;}
 .mural-card:has(> .mural-poster[style*="hidden"])::after,
 .movie-card .m-poster[style*="hidden"]::after{opacity:0;}
 .mural-card.perfect-score:has(> .mural-poster[style*="hidden"]){box-shadow:none;}
+
+/* =====================================================
+   Desempenho no celular (v37)
+===================================================== */
+/* Selinhos sobre as capas: fundo sólido em vez de desfoque. Um desfoque
+   por card (dezenas na tela) era caro de desenhar ao rolar. */
+.mural-media-badge, .mural-hype .hype-chip{
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+  background:rgba(10,10,16,.74);
+}
+/* "Carregando": pisca com opacidade (a placa de vídeo faz) em vez de
+   repintar o degradê a cada quadro */
+.skeleton-poster, .skeleton-line{
+  background:rgba(255,255,255,.06);
+  animation:skel-pulse 1.1s ease-in-out infinite alternate;
+}
+@keyframes skel-pulse{from{opacity:.55;} to{opacity:1;}}
+/* Cards fora da tela não são desenhados até chegarem perto */
+.diario-mural > .mural-card{content-visibility:auto; contain-intrinsic-block-size:auto 240px;}
+.movie-grid > .movie-card{content-visibility:auto; contain-intrinsic-block-size:auto 92px;}
+/* Entrada animada só nos primeiros cards (os de baixo já chegam prontos) */
+.movie-grid > :nth-child(n+13), .diario-mural > :nth-child(n+13){animation:none;}
