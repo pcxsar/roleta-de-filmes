@@ -6,7 +6,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.17.0/firebase-app.js";
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.17.0/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, getDocs, collection,
+  getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+  doc, getDoc, getDocs, collection,
   setDoc, updateDoc, deleteDoc, deleteField, onSnapshot, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.17.0/firebase-firestore.js";
 
@@ -20,7 +21,16 @@ const firebaseConfig = {
 };
 const fbApp = initializeApp(firebaseConfig);
 const fbAuth = getAuth(fbApp);
-const db = getFirestore(fbApp);
+// Os dados da nuvem ficam guardados no próprio celular (IndexedDB): ao
+// abrir, o app mostra o que já tem e só baixa o que mudou, em vez de
+// baixar tudo (com as capas, vários MB) toda vez.
+let db;
+try{
+  db = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+}catch(err){
+  console.warn('Cache local do Firestore indisponível, seguindo sem ele.', err);
+  db = getFirestore(fbApp);
+}
 const roletaDocRef = doc(db, 'sync', 'roleta');
 const diarioColRef = collection(db, 'diario');
 const watchlistColRef = collection(db, 'watchlist');
@@ -4269,7 +4279,28 @@ function animateNumberTo(el, target){
   requestAnimationFrame(step);
 }
 
+/* A aba Nós só é refeita quando algo que ela mostra mudou. Antes ela era
+   montada do zero (e com todas as animações de entrada) a cada visita. */
+let profileSigDone = null;
+function profileSig(){
+  const parts = [profileTopWho, new Date().getFullYear(), Math.round(window.innerWidth / 24)];
+  diario.forEach(e => parts.push(e.id, e.title, e.notaPaulo, e.notaJulia, e.where, e.addedAt, e.year, e.oscarId, entryGenres(e).join('/'), e.poster ? e.poster.length : 0, e.tmdbId));
+  parts.push('w', watchlist.length);
+  watchlist.forEach(e => parts.push(e.id, e.wantPaulo ? 1 : 0, e.wantJulia ? 1 : 0, entryGenres(e).join('/')));
+  parts.push('f');
+  (favoritos || []).forEach(f => parts.push(f.who, f.slot, f.title, f.diarioId, f.year, f.poster ? f.poster.length : 0));
+  try{ parts.push('a', (localStorage.getItem('cinema-pj-ach-dates') || '').length, (localStorage.getItem('cinema-pj-duo-history') || '').length); }catch(e){}
+  return parts.join('|');
+}
+function renderProfileIfChanged(){
+  const sig = profileSig();
+  if(sig === profileSigDone) return false;
+  renderProfile();
+  return true;
+}
+
 function renderProfile(){
+  profileSigDone = profileSig();
   renderAchievements();
   renderFavorites();
   renderProfileExtras();
@@ -4440,7 +4471,16 @@ function setActiveTab(tab){
     });
     if(rouletteMode === 'duo') renderDuo();
   }
-  if(tab === 'perfil'){ renderProfile(); }
+  if(tab === 'perfil'){
+    const fresh = renderProfileIfChanged();
+    // Voltando pra aba já montada: entra só a aba (sem repetir a entrada
+    // animada de cada bloco, que pesava no celular)
+    panels.perfil.classList.toggle('no-intro', !fresh);
+    if(!fresh){
+      const chart = document.getElementById('ratingChart');
+      requestAnimationFrame(()=>{ if(chart && chart._w && Math.abs(chart.clientWidth - chart._w) > 8) renderRatingChart(); });
+    }
+  }
 }
 function goToTab(tab){
   const changed = tab !== activeTab;
@@ -4622,7 +4662,8 @@ function renderProfileExtras(){
   // Fundo da capa: mosaico desfocado das capas dos favoritos/melhores
   const bg = document.getElementById('profileBannerBg');
   const posters = favoritos.map(favoritePoster).concat(diario.filter(e => e.poster && computeMedia(e) >= 9).map(e => e.poster)).filter(Boolean).slice(0, 4);
-  bg.innerHTML = posters.map(src => `<span style="background-image:url('${posterSrc(src, 'w342').replace(/'/g, '%27')}')"></span>`).join('');
+  bg.innerHTML = posters.map(() => '<span></span>').join('');
+  [...bg.children].forEach((span, i) => paintBlurBg(span, posters[i]));
   bg.classList.toggle('has-posters', posters.length > 0);
 
   renderRatingChart();
@@ -4642,6 +4683,7 @@ function renderRatingChart(){
     return;
   }
   const W = Math.max(280, el.clientWidth || 340);
+  el._w = el.clientWidth || W;
   const H = 210;
   const pad = { l: 28, r: 10, t: 12, b: 26 };
   const n = list.length;
@@ -4731,6 +4773,28 @@ window.addEventListener('resize', ()=>{ if(activeTab === 'perfil') renderRatingC
    eles contam como deste ano (foi quando o diário começou).
 ===================================================== */
 const WR_MONTHS_SHORT = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+
+/* Fundo desfocado barato: em vez de um filtro blur() do CSS (que o
+   celular recalcula pixel a pixel numa área grande toda vez que a aba
+   aparece), a capa é desenhada uma vez num canvas minúsculo e esticado
+   — esticar uma imagem pequena já dá o efeito de desfoque, de graça. */
+function paintBlurBg(target, src){
+  if(!target || !src) return;
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = ()=>{
+    if(!target.isConnected) return;
+    const c = document.createElement('canvas');
+    c.width = 12; c.height = 18;
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    try{ ctx.drawImage(img, 0, 0, c.width, c.height); }catch(e){ return; }
+    c.className = 'blur-canvas';
+    target.replaceChildren(c);
+  };
+  img.src = posterSrc(src, 'w92');
+}
 
 // Capa de um filme do Diário (enviada à mão ou busca automática)
 function wrPosterSrc(e){
@@ -4969,7 +5033,7 @@ function renderWrapped(){
       const target = document.getElementById(id);
       if(!target || !src) return;
       if(mode === 'img') target.innerHTML = `<img src="${src}" alt="" onerror="this.remove()">`;
-      else if(mode === 'bg') target.style.backgroundImage = `url("${src}")`;
+      else if(mode === 'bg') paintBlurBg(target, src);
       else if(mode === 'tint') applyTint(target, src);
     });
   });
@@ -5042,6 +5106,26 @@ function logCloudError(action, err){
   showCloudError('Não sincronizou com a nuvem (' + action.replace(/^Falha ao /, '') + '). Só salvou neste aparelho por enquanto.');
 }
 
+/* Assinatura de uma lista (diário, lista, favoritos): a nuvem avisa de
+   novo com os mesmos dados (cache do celular, confirmação do que este
+   aparelho acabou de salvar…). Se nada mudou de verdade, não redesenha. */
+function listSig(list){
+  return (list || []).map(e => {
+    const { poster, ...rest } = e;
+    const keys = Object.keys(rest).sort();
+    return JSON.stringify(rest, keys) + '#' + (poster ? String(poster).length + String(poster).slice(-32) : '');
+  }).sort().join('\n');
+}
+// Gravar vários MB no localStorage trava a tela: grava depois, num respiro
+const saveTimers = {};
+function saveLater(key, get){
+  clearTimeout(saveTimers[key]);
+  saveTimers[key] = setTimeout(()=>{
+    const run = ()=>{ try{ localStorage.setItem(key, JSON.stringify(get())); }catch(e){} };
+    if('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 3000 }); else run();
+  }, 1200);
+}
+
 async function initCloudSync(){
   if(OFFLINE_MODE){
     console.info('Modo offline (?offline): nuvem desligada, nada é sincronizado.');
@@ -5091,22 +5175,30 @@ async function initCloudSync(){
   }
 
   try{
-    const diarioSnap = await getDocs(diarioColRef);
-    if(diarioSnap.empty){
-      const batch = writeBatch(db);
-      diario.forEach(e=>{
-        const { id, ...rest } = e;
-        batch.set(doc(diarioColRef, id), rest);
-      });
-      await batch.commit();
-    }
+    let diarioServerSeen = false, diarioFirst = true;
     onSnapshot(diarioColRef, (snap)=>{
-      diario = snap.docs.map(d => ({ id:d.id, ...d.data() }));
-      try{ localStorage.setItem(DIARIO_STORAGE_KEY, JSON.stringify(diario)); }catch(e){}
-      renderDiario();
-      updateDiarioStats();
-      maybeShowMemory();
-    });
+      const fromServer = !snap.metadata.fromCache;
+      // Cache do celular ainda vazio: espera a resposta da nuvem
+      if(snap.empty && !fromServer) return;
+      // Nuvem vazia e o aparelho com filmes (primeiro uso): sobe tudo
+      if(snap.empty && fromServer && !diarioServerSeen && diario.length){
+        diarioServerSeen = true;
+        const batch = writeBatch(db);
+        diario.forEach(e=>{ const { id, ...rest } = e; batch.set(doc(diarioColRef, id), rest); });
+        batch.commit().catch(err => logCloudError('Falha ao enviar o diário pra nuvem', err));
+        return;
+      }
+      if(fromServer) diarioServerSeen = true;
+      const next = snap.docs.map(d => ({ id:d.id, ...d.data() }));
+      const changed = listSig(next) !== listSig(diario);
+      if(changed){
+        diario = next;
+        saveLater(DIARIO_STORAGE_KEY, ()=> diario);
+        renderDiario();
+        updateDiarioStats();
+      }
+      if(diarioFirst){ diarioFirst = false; maybeShowMemory(); }
+    }, (err)=> console.warn('Falha ao escutar o diário:', err));
     successCount++;
   }catch(err){
     console.warn('Falha ao sincronizar o diário (seguindo local só pra essa parte):', err);
@@ -5114,21 +5206,25 @@ async function initCloudSync(){
   }
 
   try{
-    const watchlistSnap = await getDocs(watchlistColRef);
-    if(watchlistSnap.empty && watchlist.length){
-      const batch = writeBatch(db);
-      watchlist.forEach(e=>{
-        const { id, ...rest } = e;
-        batch.set(doc(watchlistColRef, id), rest);
-      });
-      await batch.commit();
-    }
+    let watchServerSeen = false;
     onSnapshot(watchlistColRef, (snap)=>{
-      watchlist = snap.docs.map(d => ({ id:d.id, ...d.data() }));
-      try{ localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(watchlist)); }catch(e){}
+      const fromServer = !snap.metadata.fromCache;
+      if(snap.empty && !fromServer) return;
+      if(snap.empty && fromServer && !watchServerSeen && watchlist.length){
+        watchServerSeen = true;
+        const batch = writeBatch(db);
+        watchlist.forEach(e=>{ const { id, ...rest } = e; batch.set(doc(watchlistColRef, id), rest); });
+        batch.commit().catch(err => logCloudError('Falha ao enviar a lista pra nuvem', err));
+        return;
+      }
+      if(fromServer) watchServerSeen = true;
+      const next = snap.docs.map(d => ({ id:d.id, ...d.data() }));
+      if(listSig(next) === listSig(watchlist)) return;
+      watchlist = next;
+      saveLater(WATCHLIST_STORAGE_KEY, ()=> watchlist);
       renderWatchlist();
       updateWatchlistStats();
-    });
+    }, (err)=> console.warn('Falha ao escutar a watchlist:', err));
     successCount++;
   }catch(err){
     console.warn('Falha ao sincronizar a watchlist (seguindo local só pra essa parte):', err);
@@ -5136,8 +5232,11 @@ async function initCloudSync(){
 
   try{
     onSnapshot(favoritosColRef, (snap)=>{
-      favoritos = snap.docs.map(d => ({ id:d.id, ...d.data() }));
-      try{ localStorage.setItem(FAVORITOS_STORAGE_KEY, JSON.stringify(favoritos)); }catch(e){}
+      if(snap.empty && snap.metadata.fromCache) return;
+      const next = snap.docs.map(d => ({ id:d.id, ...d.data() }));
+      if(listSig(next) === listSig(favoritos)) return;
+      favoritos = next;
+      saveLater(FAVORITOS_STORAGE_KEY, ()=> favoritos);
       renderFavorites();
     }, (err)=> console.warn('Falha ao escutar os favoritos:', err));
     successCount++;
@@ -6532,9 +6631,8 @@ async function backfillMissing(){
         if(cloudEnabled){
           updateDoc(doc(kind === 'diario' ? diarioColRef : watchlistColRef, cur.id), patch)
             .catch(err => logCloudError('Falha ao completar dados de um filme', err));
-        } else {
-          changedLocal = true;
         }
+        changedLocal = true;
       }
     };
     await Promise.all([worker(), worker(), worker()]);

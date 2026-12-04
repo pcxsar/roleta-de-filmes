@@ -3587,3 +3587,15 @@ html.reveal-open .fab{opacity:0 !important; pointer-events:none !important;}
 .movie-grid > .movie-card{content-visibility:auto; contain-intrinsic-block-size:auto 92px;}
 /* Entrada animada só nos primeiros cards (os de baixo já chegam prontos) */
 .movie-grid > :nth-child(n+13), .diario-mural > :nth-child(n+13){animation:none;}
+
+/* Aba Nós mais leve (v38) */
+/* Fundos desfocados: canvas minúsculo esticado (o desfoque sai de graça);
+   sem filtro blur() pra recalcular a cada vez que a aba aparece */
+.blur-canvas{display:block; width:100%; height:100%;}
+.wr-bg{filter:saturate(1.3); background:none;}
+.wr-bg.gray{filter:grayscale(1) brightness(.8);}
+.profile-banner-bg{filter:saturate(1.2);}
+.profile-banner-bg span{position:relative; overflow:hidden;}
+.wr-versus div{-webkit-backdrop-filter:none; backdrop-filter:none; background:rgba(0,0,0,.52);}
+/* Voltando pra aba já montada, os blocos não repetem a entrada animada */
+.tab-panel.no-intro :is(.fav-slot, .profile-rank-row, .profile-clash-row, .genre-bar-row, .bento-tile, .genre-tile, .ach){animation:none;}
