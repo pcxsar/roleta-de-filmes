@@ -6526,6 +6526,41 @@ refreshTmdbUi();
 try{ setActiveTab(activeTab); }catch(err){ console.error('Falha ao abrir a aba inicial:', err); }
 initCloudSync();
 
+/* Atualização automática: o atalho na tela de início do iPhone guarda a
+   página e não busca a versão nova sozinho. Toda vez que o app abre ou
+   volta pra frente, ele confere (sem cache) qual versão está no ar; se
+   for outra, recarrega num endereço novo, que obriga a buscar tudo de
+   novo. Nunca recarrega com alguma janela aberta (filme, sorteio,
+   votação): aí confere de novo na próxima vez. */
+const APP_VERSION = new URL(import.meta.url).searchParams.get('v') || '';
+const UPDATE_TRY_KEY = 'cinema-pj-update-try';
+let lastUpdateCheck = 0;
+async function checkForUpdate(){
+  if(!APP_VERSION || !/^https?:$/.test(location.protocol)) return;
+  if(Date.now() - lastUpdateCheck < 30000) return;
+  lastUpdateCheck = Date.now();
+  try{
+    const url = new URL('index.html', location.href);
+    url.search = '?check=' + Date.now();
+    const res = await fetch(url.href, { cache: 'no-store' });
+    if(!res.ok) return;
+    const m = (await res.text()).match(/app\.js\?v=(\d+)/);
+    if(!m || m[1] === APP_VERSION) return;
+    let tried = null;
+    try{ tried = sessionStorage.getItem(UPDATE_TRY_KEY); }catch(e){}
+    if(tried === m[1]) return; // já tentou essa versão nesta abertura: não fica em laço
+    const busy = document.querySelector('.modal-overlay.open') || document.documentElement.classList.contains('reveal-open') || (typeof duoOv !== 'undefined' && duoOv.open);
+    if(busy){ lastUpdateCheck = 0; return; }
+    try{ sessionStorage.setItem(UPDATE_TRY_KEY, m[1]); }catch(e){}
+    const next = new URL(location.href);
+    next.searchParams.set('u', m[1]);
+    location.replace(next.href);
+  }catch(e){ /* sem internet: segue com a versão que tem */ }
+}
+setTimeout(checkForUpdate, 1500);
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'visible') checkForUpdate(); });
+window.addEventListener('pageshow', (e)=>{ if(e.persisted){ lastUpdateCheck = 0; checkForUpdate(); } });
+
 // Folhas arrastáveis (registradas no fim: aqui todas as janelas já existem)
 [
   [diarioModalOverlay, ()=> closeDiarioModal()],
