@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,300;1,9..40,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=40">
+<link rel="stylesheet" href="style.css?v=41">
 </head>
 <body>
 
@@ -435,9 +435,10 @@
     <h2>O que a gente <span class="dim">vê hoje?</span></h2>
   </div>
   <div class="tabs tabs-sub" id="rouletteModeSwitch">
-    <button class="mode-btn" data-mode="oscar"><svg class="icon"><use href="#i-trophy"/></svg> Oscar</button>
-    <button class="mode-btn" data-mode="watchlist"><svg class="icon"><use href="#i-popcorn"/></svg> Nossa lista</button>
-    <button class="mode-btn" data-mode="duo"><svg class="icon"><use href="#i-users"/></svg> A dois</button>
+    <button class="mode-btn" data-mode="oscar" aria-label="Oscar" title="Oscar"><svg class="icon"><use href="#i-trophy"/></svg></button>
+    <button class="mode-btn" data-mode="watchlist" aria-label="Nossa lista" title="Nossa lista"><svg class="icon"><use href="#i-popcorn"/></svg></button>
+    <button class="mode-btn" data-mode="duo" aria-label="A dois" title="A dois"><svg class="icon"><use href="#i-users"/></svg></button>
+    <button class="mode-btn" data-mode="marvel" aria-label="Marvel em ordem" title="Marvel em ordem"><svg class="icon"><use href="#i-shield"/></svg></button>
   </div>
 
   <!-- Roleta do Oscar (tema dourado) -->
@@ -544,6 +545,11 @@
     </div>
     <div id="duoBody"></div>
     <div class="duo-hint" id="duoHint" role="status"></div>
+  </div>
+
+  <!-- Marvel em ordem cronológica (tema vermelho) -->
+  <div id="marvelRouletteMode" class="roulette-mode" data-theme="marvel" hidden>
+    <div id="marvelBody"></div>
   </div>
 </section>
 
@@ -949,6 +955,6 @@
   <div class="footer-credits">Capas, sinopses e onde assistir: <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a> e JustWatch. Este app usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.</div>
 </footer>
 
-<script type="module" src="app.js?v=40"></script>
+<script type="module" src="app.js?v=41"></script>
 </body>
 </html>

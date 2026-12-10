@@ -1043,6 +1043,9 @@ async function fetchFromWiki(lang, title, year){
 }
 
 async function getMovieInfo(movie){
+  // Série da linha do tempo da Marvel: sinopse da temporada, não de um filme
+  const mcuInfo = await mcuSeriesInfo(movie);
+  if(mcuInfo) return mcuInfo;
   // Só confia no cache quando ele já tem capa E sinopse de verdade — uma
   // busca que falhou ou não achou algum dos dois não deve ficar presa em
   // cache pra sempre, senão o filme nunca mais mostra isso depois de um
@@ -1557,7 +1560,7 @@ rMark.addEventListener('click', ()=>{
 const fabSpin = document.getElementById('fabSpin');
 // Roleta visível agora (Oscar ou "Nossa lista") — o botão gira a que está na tela
 function activeWheelArea(){
-  if(rouletteMode === 'duo') return null;
+  if(rouletteMode === 'duo' || rouletteMode === 'marvel') return null;
   return document.getElementById(rouletteMode === 'watchlist' ? 'listReel' : 'oscarReel');
 }
 window.addEventListener('scroll', ()=>{
@@ -1953,6 +1956,7 @@ function primaryGenreColor(e){
 
 function renderDiario(){
   queueAchCheck();
+  if(marvelReady) queueMarvelRender();
   if(diarioReorderMode){
     const sorted = sortDiario(diario, 'custom');
     diarioGrid.className = 'movie-grid';
@@ -2248,6 +2252,8 @@ let diarioEditId = null;
 let selectedWhere = null;
 let convertingWatchlistId = null; // id do item da watchlist sendo convertido pro Diário, se houver
 let currentDiarioOscarId = null; // id do filme do Oscar (0-97) sendo avaliado, se houver
+let currentDiarioMarvelId = null; // item da linha do tempo da Marvel sendo avaliado, se houver
+let currentDiarioMedia = null;    // 'tv' quando é série (não é filme no TMDB)
 
 // Redimensiona e comprime a imagem escolhida antes de guardar (evita
 // estourar o limite de tamanho de documento do Firestore).
@@ -2354,6 +2360,8 @@ function openDiarioModal(entry, prefill){
   diarioTmdbPick = (!entry && prefill && prefill.tmdb && prefill.tmdb.tmdbId) ? { ...prefill.tmdb, title: prefill.title } : null;
   diarioSuggest.hide();
   currentDiarioOscarId = entry ? (entry.oscarId ?? null) : ((prefill && prefill.oscarId != null) ? prefill.oscarId : null);
+  currentDiarioMarvelId = entry ? (entry.marvelId ?? null) : ((prefill && prefill.marvelId) || null);
+  currentDiarioMedia = entry ? (entry.media ?? null) : ((prefill && prefill.media) || null);
   diarioModalEyebrow.textContent = entry ? 'Editar filme' : 'Novo filme';
   diarioTitleInput.value = entry ? entry.title : ((prefill && prefill.title) || '');
   updateDiarioDupWarning();
@@ -2388,6 +2396,8 @@ function closeDiarioModal(){
   diarioEditId = null;
   convertingWatchlistId = null;
   currentDiarioOscarId = null;
+  currentDiarioMarvelId = null;
+  currentDiarioMedia = null;
 }
 
 function updateDiarioDupWarning(){
@@ -2414,6 +2424,11 @@ diarioModalSave.addEventListener('click', ()=>{
   let poster = pendingPoster !== undefined ? pendingPoster : null;
   const existingEntry = entryId ? diario.find(e => e.id === entryId) : null;
   const tmdbFields = resolveTmdbFields(diarioTmdbPick, existingEntry, title);
+  // Só grava esses campos quando existem (os filmes de antes ficam iguais)
+  const marvelFields = {
+    ...(currentDiarioMarvelId ? { marvelId: currentDiarioMarvelId } : {}),
+    ...(currentDiarioMedia ? { media: currentDiarioMedia } : {}),
+  };
   if(entryId){
     const entry = existingEntry;
     addedAt = entry ? entry.addedAt : Date.now();
@@ -2422,10 +2437,10 @@ diarioModalSave.addEventListener('click', ()=>{
       delete wikiCache[entry.id];
       saveWikiCache();
     }
-    Object.assign(entry, { title, where:selectedWhere, notaPaulo:p, notaJulia:j, obs, poster, genres, oscarId:currentDiarioOscarId, ...tmdbFields });
+    Object.assign(entry, { title, where:selectedWhere, notaPaulo:p, notaJulia:j, obs, poster, genres, oscarId:currentDiarioOscarId, ...tmdbFields, ...marvelFields });
   } else {
     entryId = 'd'+Date.now();
-    diario.push({ id:entryId, title, where:selectedWhere, notaPaulo:p, notaJulia:j, obs, addedAt, poster, genres, oscarId:currentDiarioOscarId, ...tmdbFields });
+    diario.push({ id:entryId, title, where:selectedWhere, notaPaulo:p, notaJulia:j, obs, addedAt, poster, genres, oscarId:currentDiarioOscarId, ...tmdbFields, ...marvelFields });
   }
   saveDiarioLocal();
 
@@ -2450,7 +2465,7 @@ diarioModalSave.addEventListener('click', ()=>{
 
   if(cloudEnabled){
     // merge: preserva campos que não são editados aqui (ex: a ordem personalizada)
-    setDoc(doc(diarioColRef, entryId), { title, where:selectedWhere, notaPaulo:p, notaJulia:j, obs, addedAt, poster, genres, oscarId:linkedOscarId, ...tmdbFields }, { merge:true })
+    setDoc(doc(diarioColRef, entryId), { title, where:selectedWhere, notaPaulo:p, notaJulia:j, obs, addedAt, poster, genres, oscarId:linkedOscarId, ...tmdbFields, ...marvelFields }, { merge:true })
       .catch(err => logCloudError('Falha ao sincronizar filme do diário', err));
   }
 
@@ -3664,8 +3679,11 @@ function setRouletteMode(mode){
   oscarRouletteMode.hidden = mode !== 'oscar';
   watchlistRouletteMode.hidden = mode !== 'watchlist';
   document.getElementById('duoRouletteMode').hidden = mode !== 'duo';
+  document.getElementById('marvelRouletteMode').hidden = mode !== 'marvel';
   document.getElementById('rouletteModeSwitch').dataset.active = mode;
-  if(mode === 'duo'){
+  if(mode === 'marvel'){
+    if(marvelReady) renderMarvel();
+  } else if(mode === 'duo'){
     if(typeof renderDuo === 'function') try{ renderDuo(); }catch(e){}
   } else if(mode === 'watchlist'){
     renderWatchlistRoulette();
@@ -3677,6 +3695,261 @@ function setRouletteMode(mode){
 }
 rouletteModeBtns.forEach(b => b.addEventListener('click', ()=>{ playClick(); setRouletteMode(b.dataset.mode); }));
 setRouletteMode('oscar');
+
+/* =====================================================
+   MARVEL — todos os filmes e séries do MCU na ordem
+   cronológica oficial da Marvel (linha do tempo completa
+   do Disney+, publicada pela Marvel em 22/10/2026), com as
+   temporadas separadas. Capas e nomes em português vêm do
+   TMDB. Assistido = tem nota no Diário com o marvelId do
+   item, então sincroniza entre os dois celulares junto com
+   o Diário.
+===================================================== */
+var marvelReady = false;   // var: o Diário chama antes desta parte existir
+const MCU_TIMELINE = [
+  {"t":"Olhos de Wakanda","o":"Eyes of Wakanda","k":"s","y":2025,"id":241388,"p":"/fcK54YvKdMTAugHOsBBK4kfrjb4.jpg","s":1},
+  {"t":"Capitão América: O Primeiro Vingador","o":"Captain America: The First Avenger","k":"f","y":2011,"id":1771,"p":"/19wxfSXHhuJBRbbfUweCsfXFhpv.jpg"},
+  {"t":"Agente Carter","o":"Agent Carter","k":"c","y":2013,"id":211387,"p":"/xg3uoTrWIWqZNHTNakxo2SGs5nE.jpg"},
+  {"t":"Capitã Marvel","o":"Captain Marvel","k":"f","y":2019,"id":299537,"p":"/n3BisLdTMceUWcdP1ooP5VwN9JF.jpg"},
+  {"t":"Homem de Ferro","o":"Iron Man","k":"f","y":2008,"id":1726,"p":"/mqN7RxojEiPoh3FTSTwOtwg7KAu.jpg"},
+  {"t":"Homem de Ferro 2","o":"Iron Man 2","k":"f","y":2010,"id":10138,"p":"/vzROjQbgKWMVf2EldXipCcjpuBL.jpg"},
+  {"t":"O Incrível Hulk","o":"The Incredible Hulk","k":"f","y":2008,"id":1724,"p":"/v1UXe9WlwkkZ5YrffUSPdYNeJz3.jpg"},
+  {"t":"Aconteceu Uma Coisa Engraçada no Caminho do Martelo de Thor","o":"A Funny Thing Happened on the Way to Thor's Hammer","k":"c","y":2011,"id":76535,"p":"/m1qnAP74odRJzmgzoWmUHqDy7ff.jpg"},
+  {"t":"Thor","o":"Thor","k":"f","y":2011,"id":10195,"p":"/aEV9QmgBqjRTdjsvdCgdK89tavQ.jpg"},
+  {"t":"O Consultor","o":"The Consultant","k":"c","y":2011,"id":76122,"p":"/cfEXCNAAdCc8czAqdo4Me3iwuxM.jpg"},
+  {"t":"Os Vingadores","o":"The Avengers","k":"f","y":2012,"id":24428,"p":"/PtSapjHdDjlVcsqdEo0u7rDE6i.jpg"},
+  {"t":"Artigo 47","o":"Item 47","k":"c","y":2012,"id":119569,"p":"/hnSxG8clwLuAXEkp9emc8HCUcHD.jpg"},
+  {"t":"Thor: O Mundo Sombrio","o":"Thor: The Dark World","k":"f","y":2013,"id":76338,"p":"/9qdqXIx2neypuT1kWKCTI2vsO4q.jpg"},
+  {"t":"Homem de Ferro 3","o":"Iron Man 3","k":"f","y":2013,"id":68721,"p":"/C7MZwRTjvEy7gkWcLJeBGZFE1w.jpg"},
+  {"t":"Todos Saúdem o Rei","o":"All Hail the King","k":"c","y":2014,"id":253980,"p":"/nuMSPXMWAY2adM5LEFH8TxWZ8nE.jpg"},
+  {"t":"Capitão América: O Soldado Invernal","o":"Captain America: The Winter Soldier","k":"f","y":2014,"id":100402,"p":"/9sTDXtIIfHza1rAbmHU2djyzEXA.jpg"},
+  {"t":"Guardiões da Galáxia","o":"Guardians of the Galaxy","k":"f","y":2014,"id":118340,"p":"/xaY92XMToaSnBuvCui3LHzNGqZB.jpg"},
+  {"t":"Guardiões da Galáxia Vol. 2","o":"Guardians of the Galaxy Vol. 2","k":"f","y":2017,"id":283995,"p":"/jGtBLu0JAKf5JxhWgmF68HROzCA.jpg"},
+  {"t":"Eu Sou Groot","o":"I Am Groot","k":"s","y":2022,"id":232125,"p":"/oZmqHnWJVQLOKOibDa34W4iGBZU.jpg","s":1},
+  {"t":"Eu Sou Groot","o":"I Am Groot","k":"s","y":2023,"id":232125,"p":"/5MVybYeuZY7HSt3FhYvk4dMmYbD.jpg","s":2},
+  {"t":"Demolidor","o":"Daredevil","k":"s","y":2015,"id":61889,"p":"/pg9F7J2vu0e3JxnJcfVy0u3lzMl.jpg","s":1},
+  {"t":"Jessica Jones","o":"Jessica Jones","k":"s","y":2015,"id":38472,"p":"/jSD78FD0QV7IynLGO2mJqkKrZuC.jpg","s":1},
+  {"t":"Vingadores: Era de Ultron","o":"Avengers: Age of Ultron","k":"f","y":2015,"id":99861,"p":"/uvzqTsRmUzk9mJVzX8cMSWMyM5l.jpg"},
+  {"t":"Homem-Formiga","o":"Ant-Man","k":"f","y":2015,"id":102899,"p":"/lsiy4IcnbtChkayPMxLda2fq4xM.jpg"},
+  {"t":"Demolidor","o":"Daredevil","k":"s","y":2016,"id":61889,"p":"/tt37OtTjsrCokPnHx0gqamOYhPo.jpg","s":2},
+  {"t":"Luke Cage","o":"Luke Cage","k":"s","y":2016,"id":62126,"p":"/6N3SNpKmKFnLFLd6Z86ABAyKLOY.jpg","s":1},
+  {"t":"Punho de Ferro","o":"Iron Fist","k":"s","y":2017,"id":62127,"p":"/aZIb5ZxJ0Ezy7c04Eza4iEmymet.jpg","s":1},
+  {"t":"Os Defensores","o":"The Defenders","k":"s","y":2017,"id":62285,"p":"/shjEMJJuDmEK2jII264eiOOLz7N.jpg","s":1},
+  {"t":"Capitão América: Guerra Civil","o":"Captain America: Civil War","k":"f","y":2016,"id":271110,"p":"/dsvUR5aEVSkB1Sro7nT6Khqik71.jpg"},
+  {"t":"Viúva Negra","o":"Black Widow","k":"f","y":2021,"id":497698,"p":"/lrJ9QI2HMbO8N2S2r2v7fjtou5c.jpg"},
+  {"t":"Pantera Negra","o":"Black Panther","k":"f","y":2018,"id":284054,"p":"/ubXNpxL2ASSzY0f8Hxv08pOsV2L.jpg"},
+  {"t":"Homem-Aranha: De Volta ao Lar","o":"Spider-Man: Homecoming","k":"f","y":2017,"id":315635,"p":"/1nkwRL17cAGO8A1yu3miRBdvOsl.jpg"},
+  {"t":"O Justiceiro","o":"The Punisher","k":"s","y":2017,"id":67178,"p":"/gTdha0fJb1c7InkpIRWBI1zrPHa.jpg","s":1},
+  {"t":"Doutor Estranho","o":"Doctor Strange","k":"f","y":2016,"id":284052,"p":"/pb4clPWRJ5AKlSFu1HrrHdt5uAw.jpg"},
+  {"t":"Jessica Jones","o":"Jessica Jones","k":"s","y":2018,"id":38472,"p":"/lwqvBhe3clcDGeDo1HPNRPexNgZ.jpg","s":2},
+  {"t":"Luke Cage","o":"Luke Cage","k":"s","y":2018,"id":62126,"p":"/c5fdJHwr8tSNNvANaNa6OYABgUK.jpg","s":2},
+  {"t":"Punho de Ferro","o":"Iron Fist","k":"s","y":2018,"id":62127,"p":"/ll2aRPjf0tc4g0oXn7KKTHaQFFP.jpg","s":2},
+  {"t":"Demolidor","o":"Daredevil","k":"s","y":2018,"id":61889,"p":"/x7zUHG5cko4ZXQO2209Qc2aoyrc.jpg","s":3},
+  {"t":"Thor: Ragnarok","o":"Thor: Ragnarok","k":"f","y":2017,"id":284053,"p":"/2K45Fp6koAVoeeYS6aMb9BeNt4F.jpg"},
+  {"t":"O Justiceiro","o":"The Punisher","k":"s","y":2019,"id":67178,"p":"/wOTkx79g74xD562uq3MsTcTgetC.jpg","s":2},
+  {"t":"Jessica Jones","o":"Jessica Jones","k":"s","y":2019,"id":38472,"p":"/tXieZw7BX2YccPzj7mVCnjsUoes.jpg","s":3},
+  {"t":"Homem-Formiga e a Vespa","o":"Ant-Man and the Wasp","k":"f","y":2018,"id":363088,"p":"/5BKRuGVxx8qsB7WGSJ0oWRCHsgN.jpg"},
+  {"t":"Vingadores: Guerra Infinita","o":"Avengers: Infinity War","k":"f","y":2018,"id":299536,"p":"/A4kvp7vY1BDLrrQIagRCffLKj1t.jpg"},
+  {"t":"Vingadores: Ultimato","o":"Avengers: Endgame","k":"f","y":2019,"id":299534,"p":"/q6725aR8Zs4IwGMXzZT8aC8lh41.jpg"},
+  {"t":"Loki","o":"Loki","k":"s","y":2021,"id":84958,"p":"/8uVqe9ThcuYVNdh4O0kuijIWMLL.jpg","s":1},
+  {"t":"What If...?","o":"What If...?","k":"s","y":2021,"id":91363,"p":"/e7n55C4027aRPHNmjE8XIk8nKvZ.jpg","s":1},
+  {"t":"Marvel Zumbis","o":"Marvel Zombies","k":"s","y":2025,"id":138505,"p":"/ifJayoMnxGF6Kgfn3xXfNcjtCrM.jpg","s":1},
+  {"t":"WandaVision","o":"WandaVision","k":"s","y":2021,"id":85271,"p":"/ocbudBxA2Tpn3bWNwv2Tk8LGeAy.jpg","s":1},
+  {"t":"Shang-Chi e a Lenda dos Dez Anéis","o":"Shang-Chi and the Legend of the Ten Rings","k":"f","y":2021,"id":566525,"p":"/d3wNegI8XJF8Kto6KhlqPicBRAp.jpg"},
+  {"t":"Falcão e o Soldado Invernal","o":"The Falcon and the Winter Soldier","k":"s","y":2021,"id":88396,"p":"/w8Hi3GI4q1oR6EImrDWrAQFn8Ha.jpg","s":1},
+  {"t":"Homem-Aranha: Longe de Casa","o":"Spider-Man: Far From Home","k":"f","y":2019,"id":429617,"p":"/tX0o4AdHpidgniTWwfzK0dNTKrc.jpg"},
+  {"t":"Eternos","o":"Eternals","k":"f","y":2021,"id":524434,"p":"/2IgZIYa8iTQuLNIcVERwXmh8pUj.jpg"},
+  {"t":"Homem-Aranha: Sem Volta Para Casa","o":"Spider-Man: No Way Home","k":"f","y":2021,"id":634649,"p":"/xaKydnMw6wR1MBAjS5seGPVusbs.jpg"},
+  {"t":"Doutor Estranho no Multiverso da Loucura","o":"Doctor Strange in the Multiverse of Madness","k":"f","y":2022,"id":453395,"p":"/7pLIVfovuIf2KQOOvMsKx3Lanrg.jpg"},
+  {"t":"Gavião Arqueiro","o":"Hawkeye","k":"s","y":2021,"id":88329,"p":"/62qfVDg4VK3kqZFxrRztPqSbal4.jpg","s":1},
+  {"t":"Cavaleiro da Lua","o":"Moon Knight","k":"s","y":2022,"id":92749,"p":"/tkc7AVyUoG9VEeDvukN0TVqa24C.jpg","s":1},
+  {"t":"Pantera Negra: Wakanda para Sempre","o":"Black Panther: Wakanda Forever","k":"f","y":2022,"id":505642,"p":"/cryEN3sWlgB2wTzcUNVtDGI8bkM.jpg"},
+  {"t":"Eco","o":"Echo","k":"s","y":2024,"id":122226,"p":"/1rIPEimEdDsr53XFPaGA7b0vlp7.jpg","s":1},
+  {"t":"Mulher-Hulk: Defensora de Heróis","o":"She-Hulk: Attorney at Law","k":"s","y":2022,"id":92783,"p":"/4xNH5hHPpTJptSWANyAX3OLZoNM.jpg","s":1},
+  {"t":"Ms. Marvel","o":"Ms. Marvel","k":"s","y":2022,"id":92782,"p":"/4qoFtoPvFGjlIXYfFVNKhOwZ6zD.jpg","s":1},
+  {"t":"Thor: Amor e Trovão","o":"Thor: Love and Thunder","k":"f","y":2022,"id":616037,"p":"/wSE3IdCWSrsAXkNC9XwnxgJJqIq.jpg"},
+  {"t":"Coração de Ferro","o":"Ironheart","k":"s","y":2025,"id":114471,"p":"/ldsbYf8qhGyaUwKk6eHIHlfgewd.jpg","s":1},
+  {"t":"Lobisomem na Noite","o":"Werewolf by Night","k":"e","y":2022,"id":894205,"p":"/qakD0XF0OPrOq8ghvZ1ZlYfNMEN.jpg"},
+  {"t":"Guardiões da Galáxia: Especial de Festas","o":"The Guardians of the Galaxy Holiday Special","k":"e","y":2022,"id":774752,"p":"/uXuSnbuS215XeFnOkAdWMrADfDX.jpg"},
+  {"t":"Homem-Formiga e a Vespa: Quantumania","o":"Ant-Man and the Wasp: Quantumania","k":"f","y":2023,"id":640146,"p":"/qZDafbofrZn46MmDwJS8fCSCe6l.jpg"},
+  {"t":"Guardiões da Galáxia Vol. 3","o":"Guardians of the Galaxy Vol. 3","k":"f","y":2023,"id":447365,"p":"/4yycSPnchdNAZirGkmCYQwTd3cr.jpg"},
+  {"t":"Invasão Secreta","o":"Secret Invasion","k":"s","y":2023,"id":114472,"p":"/2N892H3CirkrFC4vulZfMVSUbAZ.jpg","s":1},
+  {"t":"As Marvels","o":"The Marvels","k":"f","y":2023,"id":609681,"p":"/wpp5KIwjtrKoWj5H0TSsJdqsDx7.jpg"},
+  {"t":"Loki","o":"Loki","k":"s","y":2023,"id":84958,"p":"/59NBe1f8t1zaR7Wbi92qZDUtIDd.jpg","s":2},
+  {"t":"What If...?","o":"What If...?","k":"s","y":2023,"id":91363,"p":"/4POD4lHnIIVO0gqH1wzBPz1vjK8.jpg","s":2},
+  {"t":"Deadpool & Wolverine","o":"Deadpool & Wolverine","k":"f","y":2024,"id":533535,"p":"/cJFqqiDYprqExaXatu4AaoMzDG2.jpg"},
+  {"t":"Agatha Desde Sempre","o":"Agatha All Along","k":"s","y":2024,"id":138501,"p":"/4VuOgFerQ5DdPyQ9eJKrvgpujSF.jpg","s":1},
+  {"t":"What If...?","o":"What If...?","k":"s","y":2024,"id":91363,"p":"/rums9MaADaA4evOisBsPJ023lnT.jpg","s":3},
+  {"t":"Demolidor: Renascido","o":"Daredevil: Born Again","k":"s","y":2025,"id":202555,"p":"/q4ZPou6KRFJZQqLUkISl6Dlagpz.jpg","s":1},
+  {"t":"Capitão América: Admirável Mundo Novo","o":"Captain America: Brave New World","k":"f","y":2025,"id":822119,"p":"/5nbSgP8f5LMCI0PwVRRaHJaUmR3.jpg"},
+  {"t":"Thunderbolts*","o":"Thunderbolts*","k":"f","y":2025,"id":986056,"p":"/zkysYSX51ddSPQuiDTjkGCS6vyh.jpg"},
+  {"t":"Quarteto Fantástico: Primeiros Passos","o":"The Fantastic Four: First Steps","k":"f","y":2025,"id":617126,"p":"/8F2vIxWycANHW763lnx2hJVtjDC.jpg"},
+  {"t":"Magnum","o":"Wonder Man","k":"s","y":2026,"id":198178,"p":"/sBYeTqItBMVfF1GdNJ2MsX7zwPB.jpg","s":1},
+  {"t":"Demolidor: Renascido","o":"Daredevil: Born Again","k":"s","y":2026,"id":202555,"p":"/x9xM1mOXdPlbsdPPBa10z21q8Lz.jpg","s":2},
+  {"t":"O Justiceiro: Uma Última Morte","o":"The Punisher: One Last Kill","k":"e","y":2026,"id":1439930,"p":"/ppRmgI2MbEOADvKKvlNoRJHPXOT.jpg"},
+  {"t":"VisionQuest","o":"VisionQuest","k":"s","y":2026,"id":213375,"p":"/xK27l5uwaVyZSlENWnmLlWwDQNS.jpg","s":1}
+].map((m, i) => ({ ...m, n: i + 1, mid: m.s ? `tv${m.id}s${m.s}` : `m${m.id}` }));
+const MCU_KIND = { f:'Filme', s:'Série', c:'Curta', e:'Especial' };
+const MARVEL_FILTER_KEY = 'cinema-pj-marvel-filter';
+let marvelFilter = localStorage.getItem(MARVEL_FILTER_KEY) || 'tudo';
+let marvelHideSeen = false;
+const marvelBody = document.getElementById('marvelBody');
+
+function mcuTitle(m){ return m.s ? `${m.t} — ${m.s}ª temporada` : m.t; }
+function mcuPoster(m, size){ return m.p ? TMDB_IMG + (size || 'w342') + m.p : null; }
+function mcuSub(m){
+  const parts = [m.s ? `Série · T${m.s}` : MCU_KIND[m.k], String(m.y)];
+  return parts.join(' · ');
+}
+// marvelId -> registro do Diário. Filme que já estava no Diário antes
+// (mesmo id do TMDB) também conta como visto.
+function mcuSeenMap(){
+  const map = new Map();
+  diario.forEach(d => { if(d.marvelId) map.set(d.marvelId, d); });
+  MCU_TIMELINE.forEach(m => {
+    if(m.s || map.has(m.mid)) return;
+    const d = diario.find(x => x.tmdbId && x.media !== 'tv' && String(x.tmdbId) === String(m.id));
+    if(d) map.set(m.mid, d);
+  });
+  return map;
+}
+function mcuMatchesFilter(m){
+  if(marvelFilter === 'filmes') return m.k !== 's';
+  if(marvelFilter === 'series') return m.k === 's';
+  return true;
+}
+
+function rateMarvel(m){
+  playClick();
+  openDiarioModal(null, {
+    title: mcuTitle(m),
+    poster: mcuPoster(m, 'w500'),
+    genres: [],
+    // Série não leva o id do TMDB: o resto do app trata esse id como filme
+    tmdb: m.k === 's' ? null : { tmdbId: m.id, year: String(m.y), overview: null },
+    marvelId: m.mid,
+    media: m.k === 's' ? 'tv' : null,
+  });
+}
+
+let marvelRenderQueued = false;
+function queueMarvelRender(){
+  if(marvelRenderQueued) return;
+  marvelRenderQueued = true;
+  requestAnimationFrame(()=>{ marvelRenderQueued = false; renderMarvel(); });
+}
+
+function renderMarvel(){
+  if(!marvelBody || rouletteMode !== 'marvel') return;
+  const seen = mcuSeenMap();
+  const total = MCU_TIMELINE.length;
+  const done = MCU_TIMELINE.filter(m => seen.has(m.mid)).length;
+  const pct = Math.round(done / total * 100);
+  const next = MCU_TIMELINE.find(m => !seen.has(m.mid));
+  const list = MCU_TIMELINE.filter(m => mcuMatchesFilter(m) && !(marvelHideSeen && seen.has(m.mid)));
+
+  const nextHtml = next ? `
+    <div class="mcu-next">
+      <div class="mcu-next-poster">${next.p ? `<img src="${mcuPoster(next, 'w342')}" alt="" decoding="async">` : ''}</div>
+      <div class="mcu-next-info">
+        <div class="mcu-kicker">${iconHtml('sparkles')} A vez de agora</div>
+        <h3 class="mcu-next-title">${escapeHtml(next.t)}${next.s ? ` <span>${next.s}ª temporada</span>` : ''}</h3>
+        <div class="mcu-next-sub">nº ${next.n} de ${total} · ${escapeHtml(mcuSub(next))}${next.o !== next.t ? `<i>${escapeHtml(next.o)}</i>` : ''}</div>
+        <button type="button" class="spin-btn mcu-rate" data-mid="${next.mid}">${iconHtml('star')} Dar nota</button>
+      </div>
+    </div>` : `
+    <div class="mcu-next mcu-done">
+      <div class="mcu-next-info">
+        <div class="mcu-kicker">${iconHtml('trophy')} Linha do tempo completa</div>
+        <h3 class="mcu-next-title">Vocês viram o MCU inteiro, na ordem!</h3>
+      </div>
+    </div>`;
+
+  marvelBody.innerHTML = `
+    <div class="rl-bar">
+      <div class="rl-progress">
+        <div class="rl-progress-txt"><strong>${done}</strong> de ${total} na ordem vistos <span class="rl-pct">${pct}%</span></div>
+        <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+      </div>
+    </div>
+    ${nextHtml}
+    <div class="mcu-head">
+      <h2>Linha do tempo <span class="dim">em ordem cronológica</span></h2>
+      <p class="mcu-note">Ordem oficial da Marvel (Disney+), com filmes, séries por temporada, curtas e especiais.</p>
+      <div class="chip-row mcu-filters">
+        <div class="toggle-chip${marvelFilter === 'tudo' ? ' active' : ''}" data-f="tudo">Tudo</div>
+        <div class="toggle-chip${marvelFilter === 'filmes' ? ' active' : ''}" data-f="filmes">Filmes</div>
+        <div class="toggle-chip${marvelFilter === 'series' ? ' active' : ''}" data-f="series">Séries</div>
+        <div class="toggle-chip${marvelHideSeen ? ' active' : ''}" data-hide="1">Esconder vistos</div>
+      </div>
+    </div>
+    <ol class="mcu-line" style="--mcu-fill:${(()=>{ const i = next ? list.findIndex(m => m.mid === next.mid) : list.length; return list.length ? Math.max(0, Math.round((i < 0 ? list.filter(m => seen.has(m.mid)).length : i) / list.length * 100)) : 0; })()}%">
+      ${list.map(m => {
+        const d = seen.get(m.mid);
+        const media = d ? computeMedia(d) : null;
+        const state = d ? 'is-seen' : (next && m.mid === next.mid ? 'is-next' : '');
+        return `<li class="mcu-item ${state}" data-mid="${m.mid}" role="button" tabindex="0">
+          <span class="mcu-node">${d ? iconHtml('check') : m.n}</span>
+          <div class="mcu-thumb">${m.p ? `<img src="${mcuPoster(m, 'w185')}" alt="" loading="lazy" decoding="async">` : ''}</div>
+          <div class="mcu-txt">
+            <div class="mcu-t">${escapeHtml(m.t)}${m.s ? ` <span class="mcu-season">T${m.s}</span>` : ''}</div>
+            <div class="mcu-sub">${escapeHtml(mcuSub(m))}</div>
+          </div>
+          ${d ? `<span class="mcu-score">${media != null ? formatNum(media) : iconHtml('check')}</span>`
+              : state === 'is-next' ? `<span class="mcu-now">Agora</span>` : `<span class="m-chev">${iconHtml('chevron-right')}</span>`}
+        </li>`;
+      }).join('')}
+    </ol>
+    ${list.length ? '' : '<div class="empty-state" style="display:block">Nada por aqui com esse filtro.</div>'}`;
+}
+
+marvelBody && marvelBody.addEventListener('click', (ev)=>{
+  const chip = ev.target.closest('.toggle-chip');
+  if(chip){
+    playClick();
+    if(chip.dataset.hide){ marvelHideSeen = !marvelHideSeen; }
+    else { marvelFilter = chip.dataset.f; try{ localStorage.setItem(MARVEL_FILTER_KEY, marvelFilter); }catch(e){} }
+    renderMarvel();
+    return;
+  }
+  const target = ev.target.closest('[data-mid]');
+  if(!target) return;
+  const m = MCU_TIMELINE.find(x => x.mid === target.dataset.mid);
+  if(!m) return;
+  const d = mcuSeenMap().get(m.mid);
+  if(d){
+    playClick();
+    openMovieView(d, 'diario', target.querySelector('.mcu-thumb') || target);
+  } else {
+    rateMarvel(m);
+  }
+});
+marvelBody && marvelBody.addEventListener('keydown', (ev)=>{
+  if((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.mcu-item')){ ev.preventDefault(); ev.target.click(); }
+});
+// Tela do filme de uma série da Marvel: capa e sinopse da temporada certa
+async function mcuSeriesInfo(movie){
+  if(!marvelReady || !movie) return null;
+  const d = diario.find(x => x.id === movie.id);
+  if(!d || d.media !== 'tv' || !d.marvelId) return null;
+  const m = MCU_TIMELINE.find(x => x.mid === d.marvelId);
+  if(!m) return null;
+  const key = 'mcu:' + m.mid;
+  if(wikiCache[key] && wikiCache[key].source === 'tmdb') return wikiCache[key];
+  let extract = null;
+  if(tmdbEnabled()){
+    try{
+      const se = await tmdbFetch(`/tv/${m.id}/season/${m.s}`, { language:'pt-BR' });
+      extract = se.overview || null;
+      if(!extract){ const sh = await tmdbFetch(`/tv/${m.id}`, { language:'pt-BR' }); extract = sh.overview || null; }
+    }catch(e){}
+  }
+  const info = { v:3, found:true, source:'tmdb', title: mcuTitle(m), extract, image: mcuPoster(m, 'w500'),
+    tmdbId:null, year:String(m.y), genres:[], confident:true, lang:'tmdb' };
+  if(extract){ wikiCache[key] = info; saveWikiCache(); }
+  return info;
+}
+marvelReady = true;
 
 /* =====================================================
    ROLETA "NOSSA LISTA" — sorteia entre itens da watchlist,
@@ -6755,7 +7028,7 @@ async function backfillMissing(){
     const jobs = [
       ...diario.map(e => ['diario', e]),
       ...watchlist.map(e => ['watchlist', e]),
-    ].filter(([kind, e]) => e.title && (needsRecheck(kind, e) ||
+    ].filter(([kind, e]) => e.title && e.media !== 'tv' && (needsRecheck(kind, e) ||
       (missingFields(e).length && !(Date.now() - (backfillTried[kind + ':' + e.id] || 0) < WEEK))));
     const worker = async ()=>{
       while(jobs.length){

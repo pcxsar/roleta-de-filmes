@@ -3637,3 +3637,135 @@ html.reveal-open .fab{opacity:0 !important; pointer-events:none !important;}
 .confirm-btn.danger{background:var(--danger); border-color:var(--danger); color:#fff; font-weight:600;}
 /* "Remover da lista" mais fácil de achar e de acertar no celular */
 #watchlistModalRemove{color:var(--danger); width:100%;}
+
+/* =====================================================
+   Abas da Roleta: só ícones (Oscar · Nossa lista · A dois · Marvel)
+===================================================== */
+#rouletteModeSwitch{width:min(300px, calc(100% - var(--pad)*2));}
+#rouletteModeSwitch .mode-btn{padding:0; gap:0;}
+#rouletteModeSwitch .mode-btn .icon{width:20px; height:20px;}
+
+/* =====================================================
+   MARVEL — linha do tempo em ordem cronológica (tema vermelho)
+===================================================== */
+.roulette-mode[data-theme="marvel"]{--rt:#e8384f; --rt-2:#ff8a98; --rt-ink:#fff; --rt-soft:rgba(232,56,79,.14); --rt-glow:rgba(232,56,79,.5);}
+.tabs-sub[data-active="marvel"] .mode-btn.active{background:#e8384f; color:#fff; box-shadow:0 8px 22px -10px rgba(232,56,79,.6);}
+
+/* "A vez de agora": o próximo da ordem que ainda não viram */
+.mcu-next{
+  max-width:1060px; width:calc(100% - var(--pad)*2);
+  margin:20px auto 0;
+  display:flex; gap:18px; align-items:center;
+  padding:16px;
+  border-radius:24px;
+  background:linear-gradient(135deg, var(--rt-soft), rgba(255,255,255,.02) 70%);
+  border:1px solid rgba(232,56,79,.22);
+  position:relative; overflow:hidden;
+}
+.mcu-next::before{
+  content:''; position:absolute; left:-40px; top:-60px; width:220px; height:220px;
+  background:radial-gradient(closest-side, var(--rt-glow), transparent);
+  opacity:.45; filter:blur(20px); pointer-events:none;
+}
+.mcu-next-poster{
+  position:relative; flex:none;
+  width:min(30vw, 132px); aspect-ratio:2/3;
+  border-radius:14px; overflow:hidden;
+  background:var(--surface-2);
+  box-shadow:0 18px 40px -16px rgba(0,0,0,.8), 0 0 0 1px rgba(255,255,255,.06);
+}
+.mcu-next-poster img{width:100%; height:100%; object-fit:cover; display:block;}
+.mcu-next-info{position:relative; min-width:0; flex:1;}
+.mcu-kicker{display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; letter-spacing:.02em; text-transform:uppercase; color:var(--rt-2);}
+.mcu-kicker .icon{width:14px; height:14px;}
+.mcu-next-title{margin:8px 0 0; font-size:22px; font-weight:600; line-height:1.12; letter-spacing:-.03em;}
+.mcu-next-title span{display:block; margin-top:3px; font-size:14px; font-weight:400; color:var(--muted); letter-spacing:-.01em;}
+.mcu-next-sub{margin-top:6px; font-size:13px; color:var(--faint);}
+.mcu-next-sub i{display:block; margin-top:2px; font-style:italic;}
+.roulette-mode .mcu-rate{white-space:nowrap;}
+.roulette-mode .mcu-rate{margin-top:16px; min-width:0; height:46px; padding:0 22px; font-size:15px;}
+.roulette-mode .mcu-rate .icon{width:18px; height:18px;}
+.mcu-done{justify-content:center; text-align:center;}
+
+/* Cabeçalho da lista */
+.mcu-head{max-width:1100px; margin:34px auto 0; padding:0 var(--pad);}
+.mcu-head h2{font-size:26px; font-weight:600; letter-spacing:-.035em; line-height:1.1; margin:0;}
+.mcu-head h2 .dim{color:var(--faint); font-weight:300;}
+.mcu-note{margin:8px 0 0; font-size:13px; color:var(--faint); line-height:1.45;}
+.mcu-filters{margin-top:14px !important;}
+.mcu-filters .toggle-chip.active{background:var(--rt); border-color:var(--rt); color:var(--rt-ink);}
+
+/* A linha do tempo */
+.mcu-line{
+  list-style:none;
+  max-width:1100px; margin:16px auto 0;
+  padding:0 var(--pad) 30px;
+  position:relative;
+}
+.mcu-line::before{
+  content:''; position:absolute; top:10px; bottom:40px;
+  left:calc(var(--pad) + 15px); width:2px;
+  background:linear-gradient(var(--rt) var(--mcu-fill, 0%), rgba(255,255,255,.08) var(--mcu-fill, 0%));
+  border-radius:2px;
+}
+.mcu-item{
+  position:relative;
+  display:flex; align-items:center; gap:12px;
+  padding:8px 10px 8px 0;
+  border-radius:16px;
+  cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  transition:background 200ms var(--ease-out), transform 160ms var(--ease-out);
+}
+.mcu-item:hover{background:var(--surface);}
+.mcu-item:active{transform:scale(.985);}
+.mcu-node{
+  position:relative; z-index:1; flex:none;
+  width:32px; height:32px; border-radius:50%;
+  display:grid; place-items:center;
+  font-size:11.5px; font-weight:600; font-variant-numeric:tabular-nums;
+  color:var(--faint);
+  background:var(--bg);
+  border:2px solid rgba(255,255,255,.1);
+}
+.mcu-node .icon{width:15px; height:15px;}
+.mcu-thumb{
+  flex:none; width:44px; aspect-ratio:2/3;
+  border-radius:8px; overflow:hidden;
+  background:var(--surface-2);
+}
+.mcu-thumb img{width:100%; height:100%; object-fit:cover; display:block;}
+.mcu-txt{min-width:0; flex:1;}
+.mcu-t{font-size:15px; font-weight:500; letter-spacing:-.015em; line-height:1.25; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;}
+.mcu-season{font-size:11px; font-weight:600; color:var(--muted); background:var(--surface-2); border-radius:6px; padding:1px 6px; margin-left:4px; vertical-align:2px;}
+.mcu-sub{margin-top:3px; font-size:12.5px; color:var(--faint);}
+.mcu-item .m-chev{flex:none; color:var(--faint); display:grid; place-items:center;}
+.mcu-item .m-chev .icon{width:18px; height:18px;}
+.mcu-score{
+  flex:none; min-width:42px; height:28px; padding:0 9px;
+  display:grid; place-items:center;
+  border-radius:99px;
+  font-size:13.5px; font-weight:600; font-variant-numeric:tabular-nums;
+  color:var(--rt-2); background:var(--rt-soft);
+}
+.mcu-score .icon{width:15px; height:15px;}
+.mcu-now{
+  flex:none; font-size:11.5px; font-weight:700; letter-spacing:.03em; text-transform:uppercase;
+  color:var(--rt-ink); background:var(--rt); border-radius:99px; padding:5px 10px;
+}
+
+/* Vistos: nó cheio, capa normal */
+.mcu-item.is-seen .mcu-node{background:var(--rt); border-color:var(--rt); color:#fff;}
+/* Ainda não vistos: um pouco apagados */
+.mcu-item:not(.is-seen):not(.is-next) .mcu-thumb img{opacity:.55; filter:saturate(.6);}
+.mcu-item:not(.is-seen):not(.is-next) .mcu-t{color:var(--muted);}
+/* O da vez: destaque */
+.mcu-item.is-next{background:var(--rt-soft);}
+.mcu-item.is-next .mcu-node{border-color:var(--rt); color:var(--rt-2); box-shadow:0 0 0 5px rgba(232,56,79,.16);}
+.mcu-item.is-next .mcu-t{color:var(--text);}
+
+@media (min-width:760px){
+  .mcu-next-poster{width:150px;}
+  .mcu-next-title{font-size:28px;}
+  .mcu-thumb{width:52px;}
+}
