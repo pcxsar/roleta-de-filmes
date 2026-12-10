@@ -6,8 +6,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.17.0/firebase-app.js";
 import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.17.0/firebase-auth.js";
 import {
-  getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  doc, getDoc, getDocs, collection,
+  getFirestore, initializeFirestore, persistentLocalCache, persistentSingleTabManager,
+  doc, getDoc, getDocs, getDocFromServer, collection,
   setDoc, updateDoc, deleteDoc, deleteField, onSnapshot, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.17.0/firebase-firestore.js";
 
@@ -24,9 +24,12 @@ const fbAuth = getAuth(fbApp);
 // Os dados da nuvem ficam guardados no próprio celular (IndexedDB): ao
 // abrir, o app mostra o que já tem e só baixa o que mudou, em vez de
 // baixar tudo (com as capas, vários MB) toda vez.
+// Uma aba só (a que abriu por último manda): no celular, o modo de várias
+// abas deixava a página antiga, congelada em segundo plano, segurando o
+// banco, e a que estava aberta parava de mandar e receber mudanças.
 let db;
 try{
-  db = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+  db = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentSingleTabManager({ forceOwnership: true }) }) });
 }catch(err){
   console.warn('Cache local do Firestore indisponível, seguindo sem ele.', err);
   db = getFirestore(fbApp);
@@ -35,10 +38,14 @@ const roletaDocRef = doc(db, 'sync', 'roleta');
 const diarioColRef = collection(db, 'diario');
 const watchlistColRef = collection(db, 'watchlist');
 const favoritosColRef = collection(db, 'favoritos');
-let cloudEnabled = false;
 // Abrir com "?offline" na URL desliga a nuvem: útil pra testar mudanças
 // sem mexer nos dados de verdade (tudo fica só neste navegador).
 const OFFLINE_MODE = new URLSearchParams(location.search).has('offline');
+// Já começa ligada: o que for feito nos primeiros segundos, antes de a
+// conexão terminar de subir, entra na fila do Firestore e é enviado
+// depois. Antes ficava só no aparelho e a nuvem desfazia logo em seguida
+// (filme que não ia pro Diário, item que voltava pra lista).
+let cloudEnabled = !OFFLINE_MODE;
 
 /* =====================================================
    DADOS — Vencedores do Oscar (para a Roleta)
@@ -2429,7 +2436,13 @@ diarioModalSave.addEventListener('click', ()=>{
     if(navigator.vibrate) navigator.vibrate([30,40,70]);
   }
 
-  const finishedConvertingId = convertingWatchlistId;
+  // Veio do "Já assisti" ou foi cadastrado direto no Diário: se o filme
+  // estava no "Quero ver", sai de lá do mesmo jeito.
+  let finishedConvertingId = convertingWatchlistId;
+  if(!finishedConvertingId && wasNewEntry){
+    const match = findWatchlistMatch(title, tmdbFields.tmdbId);
+    if(match) finishedConvertingId = match.id;
+  }
   const linkedOscarId = currentDiarioOscarId;
   closeDiarioModal();
   renderDiario();
@@ -2546,6 +2559,42 @@ function findDuplicateWatchlist(title, excludeId){
   const norm = normalizeTitle(title);
   if(!norm) return null;
   return watchlist.find(e => e.id !== excludeId && normalizeTitle(e.title) === norm) || null;
+}
+
+// O mesmo filme no "Quero ver" (mesmo id do TMDB ou mesmo nome)
+function sameMovie(a, b){
+  if(a.tmdbId && b.tmdbId) return String(a.tmdbId) === String(b.tmdbId);
+  const na = normalizeTitle(a.title);
+  return !!na && na === normalizeTitle(b.title);
+}
+function findWatchlistMatch(title, tmdbId){
+  return watchlist.find(e => sameMovie(e, { title, tmdbId })) || null;
+}
+
+/* Faxina: filme que já foi pro Diário depois de entrar no "Quero ver"
+   mas ficou nos dois (por causa do bug antigo de sincronização) sai da
+   lista. Quem entrou na lista depois de já estar no Diário (pra rever)
+   fica. Roda uma vez por abertura, depois que a nuvem respondeu. */
+const SWEEP_KEEP_KEY = 'cinema-pj-sweep-keep';
+let sweepDone = false;
+function sweepWatchedFromWatchlist(){
+  if(sweepDone) return;
+  sweepDone = true;
+  let keep = [];
+  try{ keep = JSON.parse(localStorage.getItem(SWEEP_KEEP_KEY) || '[]') || []; }catch(e){ keep = []; }
+  const stale = watchlist.filter(w => !keep.includes(w.id) &&
+    diario.some(d => sameMovie(w, d) && (d.addedAt || 0) >= (w.addedAt || 0)));
+  if(!stale.length) return;
+  const removed = stale.map(w => removeWatchlistEntry(w.id)).filter(Boolean);
+  if(!removed.length) return;
+  const msg = removed.length === 1
+    ? `"${removed[0].title}" já estava no Diário e saiu da lista`
+    : `${removed.length} filmes que já estavam no Diário saíram da lista`;
+  showUndoToast(msg, ()=>{
+    removed.forEach(restoreWatchlistEntry);
+    // Desfez: esses ficam na lista de propósito, a faxina não mexe mais neles
+    try{ localStorage.setItem(SWEEP_KEEP_KEY, JSON.stringify(keep.concat(removed.map(r => r.id)))); }catch(e){}
+  });
 }
 
 const WATCHLIST_VIEW_KEY = 'cinema-pj-watchlist-view';
@@ -2870,9 +2919,59 @@ function restoreWatchlistEntry(entry){
   }
 }
 
-watchlistModalRemove.addEventListener('click', ()=>{
-  if(!watchlistEditId) return;
-  const removed = removeWatchlistEntry(watchlistEditId);
+/* Confirmação ("Deseja mesmo…?") por cima de qualquer janela.
+   Devolve uma promessa: true no "Sim", false em cancelar/fora/Esc. */
+function askConfirm({ title, text, confirmLabel, cancelLabel }){
+  return new Promise((resolve)=>{
+    const ov = document.createElement('div');
+    ov.className = 'confirm-ov';
+    ov.setAttribute('role', 'alertdialog');
+    ov.setAttribute('aria-modal', 'true');
+    ov.innerHTML = `
+      <div class="confirm-card">
+        <div class="confirm-icon">${iconHtml('trash-2')}</div>
+        <h3 class="confirm-title">${escapeHtml(title)}</h3>
+        ${text ? `<p class="confirm-text">${escapeHtml(text)}</p>` : ''}
+        <div class="confirm-actions">
+          <button type="button" class="confirm-btn danger" data-ans="yes">${escapeHtml(confirmLabel || 'Sim, remover')}</button>
+          <button type="button" class="confirm-btn" data-ans="no">${escapeHtml(cancelLabel || 'Cancelar')}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(ov);
+    void ov.offsetWidth;
+    ov.classList.add('in');
+    let done = false;
+    const finish = (ans)=>{
+      if(done) return;
+      done = true;
+      document.removeEventListener('keydown', onKey, true);
+      ov.classList.remove('in');
+      setTimeout(()=> ov.remove(), 220);
+      resolve(ans);
+    };
+    const onKey = (e)=>{ if(e.key === 'Escape'){ e.stopPropagation(); finish(false); } };
+    document.addEventListener('keydown', onKey, true);
+    ov.addEventListener('click', (e)=>{
+      const b = e.target.closest('[data-ans]');
+      if(b){ playClick(); finish(b.dataset.ans === 'yes'); }
+      else if(e.target === ov) finish(false);
+    });
+  });
+}
+
+watchlistModalRemove.addEventListener('click', async ()=>{
+  const id = watchlistEditId;
+  if(!id) return;
+  const entry = watchlist.find(e => e.id === id);
+  if(!entry) return;
+  playClick();
+  const ok = await askConfirm({
+    title: 'Deseja mesmo remover?',
+    text: `"${entry.title}" vai sair da lista "Quero ver".`,
+    confirmLabel: 'Sim, remover',
+  });
+  if(!ok) return;
+  const removed = removeWatchlistEntry(id);
   closeWatchlistModal();
   if(removed){
     showUndoToast(`"${removed.title}" saiu da lista`, ()=> restoreWatchlistEntry(removed));
@@ -5130,6 +5229,7 @@ async function initCloudSync(){
   if(OFFLINE_MODE){
     console.info('Modo offline (?offline): nuvem desligada, nada é sincronizado.');
     maybeShowMemory();
+    setTimeout(sweepWatchedFromWatchlist, 1500);
     setTimeout(backfillMissing, 2500);
     return;
   }
@@ -5174,8 +5274,12 @@ async function initCloudSync(){
     console.warn('Falha ao sincronizar a roleta (seguindo local só pra essa parte):', err);
   }
 
+  // Faxina da lista só depois que a nuvem respondeu pelas duas coleções
+  let diarioServerSeen = false, watchServerSeen = false;
+  const maybeSweep = ()=>{ if(diarioServerSeen && watchServerSeen) setTimeout(sweepWatchedFromWatchlist, 1500); };
+
   try{
-    let diarioServerSeen = false, diarioFirst = true;
+    let diarioFirst = true;
     onSnapshot(diarioColRef, (snap)=>{
       const fromServer = !snap.metadata.fromCache;
       // Cache do celular ainda vazio: espera a resposta da nuvem
@@ -5198,6 +5302,7 @@ async function initCloudSync(){
         updateDiarioStats();
       }
       if(diarioFirst){ diarioFirst = false; maybeShowMemory(); }
+      if(fromServer) maybeSweep();
     }, (err)=> console.warn('Falha ao escutar o diário:', err));
     successCount++;
   }catch(err){
@@ -5206,7 +5311,6 @@ async function initCloudSync(){
   }
 
   try{
-    let watchServerSeen = false;
     onSnapshot(watchlistColRef, (snap)=>{
       const fromServer = !snap.metadata.fromCache;
       if(snap.empty && !fromServer) return;
@@ -5219,11 +5323,13 @@ async function initCloudSync(){
       }
       if(fromServer) watchServerSeen = true;
       const next = snap.docs.map(d => ({ id:d.id, ...d.data() }));
-      if(listSig(next) === listSig(watchlist)) return;
-      watchlist = next;
-      saveLater(WATCHLIST_STORAGE_KEY, ()=> watchlist);
-      renderWatchlist();
-      updateWatchlistStats();
+      if(listSig(next) !== listSig(watchlist)){
+        watchlist = next;
+        saveLater(WATCHLIST_STORAGE_KEY, ()=> watchlist);
+        renderWatchlist();
+        updateWatchlistStats();
+      }
+      if(fromServer) maybeSweep();
     }, (err)=> console.warn('Falha ao escutar a watchlist:', err));
     successCount++;
   }catch(err){
@@ -5268,9 +5374,14 @@ async function initCloudSync(){
       renderVetoUi();
       if(rouletteMode === 'watchlist') renderWatchlistRoulette();
     }, (err)=> console.warn('Falha ao escutar os vetos:', err));
-    onSnapshot(duoDocRef, (snap)=>{
+    // Se a escuta da sessão a dois cair, volta a escutar sozinha
+    const listenDuo = ()=> onSnapshot(duoDocRef, (snap)=>{
       duoFromCloud(snap.exists() ? snap.data() : null);
-    }, (err)=> console.warn('Falha ao escutar a sessão a dois:', err));
+    }, (err)=>{
+      console.warn('Falha ao escutar a sessão a dois:', err);
+      setTimeout(listenDuo, 3000);
+    });
+    listenDuo();
   }catch(err){
     console.warn('Falha ao sincronizar configurações/vetos:', err);
   }
@@ -5710,6 +5821,15 @@ const DUO_HISTORY_KEY = 'cinema-pj-duo-history';
 const duoDocRef = doc(db, 'sync', 'duo');
 const DUO_N = 5;
 const OTHER_OF = { paulo:'julia', julia:'paulo' };
+// Identifica este aparelho: serve pra perceber quando os dois celulares
+// estão marcados como a mesma pessoa (aí um "Pronto" apaga o do outro).
+const DEVICE_KEY = 'cinema-pj-device';
+let DEVICE_ID = null;
+try{ DEVICE_ID = localStorage.getItem(DEVICE_KEY); }catch(e){}
+if(!DEVICE_ID){
+  DEVICE_ID = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  try{ localStorage.setItem(DEVICE_KEY, DEVICE_ID); }catch(e){}
+}
 const VOTE_SCORE = { sim:2, talvez:1, nao:0 };
 const VOTE_LABEL = { sim:'Sim', talvez:'Talvez', nao:'Não' };
 const VOTE_ICON = { sim:'heart', talvez:'meh', nao:'x' };
@@ -5754,27 +5874,61 @@ function duoResults(){
 }
 
 function duoSaveLocal(){ try{ localStorage.setItem(DUO_KEY, JSON.stringify(duo)); }catch(e){} }
+let duoPending = 0;   // gravações da sessão ainda indo pra nuvem
 // Troca o estado inteiro (local) e manda pra nuvem só o pedaço que mudou
 function duoCommit(next, patch){
   duo = next;
   duoSaveLocal();
   renderDuo();
   if(cloudEnabled){
+    duoPending++;
     const op = patch ? updateDoc(duoDocRef, patch) : setDoc(duoDocRef, duo);
-    op.catch(err => logCloudError('Falha ao sincronizar a sessão a dois', err));
+    op.catch(err => {
+      logCloudError('Falha ao sincronizar a sessão a dois', err);
+      duoRefresh(true);   // volta pro que está valendo na nuvem
+    }).finally(()=>{ duoPending--; });
   }
 }
 function duoClone(){ return JSON.parse(JSON.stringify(duo)); }
+// JSON com as chaves em ordem: a nuvem devolve os campos em outra ordem
+function stableStr(v){
+  if(Array.isArray(v)) return '[' + v.map(stableStr).join(',') + ']';
+  if(v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stableStr(v[k])).join(',') + '}';
+  return JSON.stringify(v ?? null);
+}
 window.addEventListener('storage', (e)=>{
   if(e.key !== DUO_KEY) return;
   try{ duo = JSON.parse(e.newValue || 'null'); }catch(err){ duo = null; }
   renderDuo();
 });
 function duoFromCloud(remote){
-  duo = remote || null;
+  const next = remote || null;
+  if(stableStr(next) === stableStr(duo)) return;   // nada mudou: não redesenha
+  duo = next;
   duoSaveLocal();
   renderDuo();
 }
+
+/* Conferência direta com a nuvem. O "ao vivo" do Firestore às vezes cai
+   quando o celular dorme ou troca de app e não avisa; aí um não via o
+   "Pronto" do outro. Enquanto a sessão espera alguém, confere de tempos
+   em tempos, e sempre que o app volta pra frente. */
+async function duoRefresh(force){
+  if(!cloudEnabled || OFFLINE_MODE) return;
+  if(duoPending > 0 && !force) return;   // não atropela o que este celular acabou de mandar
+  try{
+    const snap = await getDocFromServer(duoDocRef);
+    if(duoPending > 0 && !force) return;
+    duoFromCloud(snap.exists() ? snap.data() : null);
+  }catch(e){ /* sem internet agora: tenta na próxima */ }
+}
+setInterval(()=>{
+  if(document.visibilityState !== 'visible') return;
+  const st = duoState();
+  if(st === 'lobby' || st === 'voting') duoRefresh();
+}, 4000);
+document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState === 'visible') duoRefresh(); });
+window.addEventListener('online', ()=> duoRefresh());
 
 // Quem está com o celular só é perguntado na hora de começar a sessão
 let duoAskWho = false;
@@ -5815,16 +5969,19 @@ function duoStart(){
     films: duoPickFilms(),
     ready: { paulo:false, julia:false },
     votes: { paulo:{}, julia:{} },
+    dev: {},
     closed: false,
   });
 }
 function duoReroll(){
   playClick();
   const next = duoClone();
+  next.id = Date.now().toString(36);   // rodada nova: votação abre sozinha de novo
   next.films = duoPickFilms();
   next.ready = { paulo:false, julia:false };
   next.votes = { paulo:{}, julia:{} };
-  duoCommit(next, { films: next.films, ready: next.ready, votes: next.votes });
+  next.dev = {};
+  duoCommit(next, { id: next.id, films: next.films, ready: next.ready, votes: next.votes, dev: next.dev });
 }
 function duoSetReady(on){
   if(!me) return;
@@ -5832,7 +5989,8 @@ function duoSetReady(on){
   if(navigator.vibrate) navigator.vibrate(on ? [20, 30, 20] : 15);
   const next = duoClone();
   next.ready = Object.assign({ paulo:false, julia:false }, next.ready, { [me]: on });
-  duoCommit(next, { ['ready.' + me]: on });
+  next.dev = Object.assign({}, next.dev, { [me]: DEVICE_ID });
+  duoCommit(next, { ['ready.' + me]: on, ['dev.' + me]: DEVICE_ID });
 }
 function duoEnd(){
   playClick();
@@ -5944,6 +6102,9 @@ function renderDuo(){
           <button type="button" class="duo-link duo-reroll">${iconHtml('rotate-ccw')} Trocar os filmes</button>
           <button type="button" class="duo-link duo-end">${iconHtml('x')} Encerrar</button>
         </div>
+        ${duo.dev && duo.dev[me] && duo.dev[me] !== DEVICE_ID
+          ? `<p class="duo-warn">${iconHtml('triangle-alert')} Outro celular também está como ${WHO_LABEL[me]}. Em "Neste celular", lá em cima, cada um precisa escolher o próprio nome.</p>`
+          : ''}
         <p class="duo-fine">Quando ${other === 'julia' ? 'a Julia' : 'o Paulo'} também tocar em "Pronto" no celular, a votação abre nos dois.</p>
       </div>`;
     duoFillPosters(duoBody);

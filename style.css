@@ -3220,6 +3220,8 @@ html.reveal-open .fab{opacity:0 !important; pointer-events:none !important;}
 .duo-link .icon{width:14px; height:14px;}
 .duo-unready{margin:8px auto 0; display:flex;}
 .duo-fine{font-size:12px !important; color:var(--faint) !important; margin-top:10px !important;}
+.duo-warn{display:flex; gap:8px; align-items:flex-start; text-align:left; font-size:13px; line-height:1.4; color:#ffd28a; background:rgba(255,190,90,.1); border:1px solid rgba(255,190,90,.3); border-radius:12px; padding:10px 12px; margin:12px 0 0;}
+.duo-warn .icon{flex:none; width:16px; height:16px; margin-top:1px;}
 .duo-win-row{margin-top:16px; display:flex; align-items:center; gap:14px; text-align:left;}
 .duo-win-row .duo-mini.big{width:78px; flex:none;}
 .duo-win-title{font-size:19px; font-weight:600; letter-spacing:-.02em; line-height:1.2;}
@@ -3599,3 +3601,39 @@ html.reveal-open .fab{opacity:0 !important; pointer-events:none !important;}
 .wr-versus div{-webkit-backdrop-filter:none; backdrop-filter:none; background:rgba(0,0,0,.52);}
 /* Voltando pra aba já montada, os blocos não repetem a entrada animada */
 .tab-panel.no-intro :is(.fav-slot, .profile-rank-row, .profile-clash-row, .genre-bar-row, .bento-tile, .genre-tile, .ach){animation:none;}
+
+/* Confirmação "Deseja mesmo…?" (acima das janelas e dos avisos) */
+.confirm-ov{
+  position:fixed; inset:0; z-index:400;
+  display:flex; align-items:center; justify-content:center;
+  padding:24px 20px calc(24px + var(--safe-b, 0px));
+  background:rgba(2,2,4,.7);
+  opacity:0; transition:opacity 200ms var(--ease-out);
+}
+.confirm-ov.in{opacity:1;}
+.confirm-card{
+  width:100%; max-width:340px;
+  background:var(--sheet); border:1px solid var(--border-strong);
+  border-radius:24px; padding:24px 20px 18px; text-align:center;
+  box-shadow:0 30px 70px -20px rgba(0,0,0,.9);
+  transform:scale(.94); transition:transform 260ms var(--ease-out);
+}
+.confirm-ov.in .confirm-card{transform:scale(1);}
+.confirm-icon{
+  width:48px; height:48px; margin:0 auto 12px; border-radius:50%;
+  display:flex; align-items:center; justify-content:center;
+  color:var(--danger); background:rgba(255,107,122,.12);
+}
+.confirm-icon .icon{width:22px; height:22px;}
+.confirm-title{font-size:19px; font-weight:600; margin:0 0 6px;}
+.confirm-text{font-size:14px; line-height:1.45; color:var(--faint); margin:0 0 18px; overflow-wrap:anywhere;}
+.confirm-actions{display:flex; flex-direction:column; gap:8px;}
+.confirm-btn{
+  height:48px; border-radius:999px; border:1px solid var(--border-strong);
+  background:transparent; color:inherit; font:inherit; font-size:15px; font-weight:500; cursor:pointer;
+  transition:transform 160ms var(--ease-out), background 200ms var(--ease-out);
+}
+.confirm-btn:active{transform:scale(.97);}
+.confirm-btn.danger{background:var(--danger); border-color:var(--danger); color:#fff; font-weight:600;}
+/* "Remover da lista" mais fácil de achar e de acertar no celular */
+#watchlistModalRemove{color:var(--danger); width:100%;}
