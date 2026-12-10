@@ -542,8 +542,37 @@ function loadData(){
     return migrated;
   }catch(e){ return {}; }
 }
+/* Guardar no aparelho NUNCA pode travar um botão. O navegador dá só uns
+   5 MB pra isso, e as capas enviadas + os caches enchem rápido. Quando
+   enche, a gravação dá erro — e antes o botão parava no meio (não fechava,
+   não mandava pra nuvem). Agora: se não couber, apaga os caches (sinopses,
+   onde assistir, detalhes — tudo baixa de novo) e tenta outra vez; se ainda
+   assim não couber, segue em frente: a nuvem continua com tudo. */
+var localCachesOff = false; // var: usada pelos caches antes desta linha rodar
+let storageFullWarned = false;
+const FREEABLE_LOCAL_KEYS = ['oscar-roleta-wiki-cache', 'cinema-pj-details', 'cinema-pj-providers', 'cinema-pj-stream-catalog'];
+function storeLocal(key, value){
+  try{
+    localStorage.setItem(key, typeof value === 'function' ? value() : value);
+    return true;
+  }catch(e){}
+  // Sem espaço: os caches saem (e param de ser gravados nesta visita)
+  localCachesOff = true;
+  FREEABLE_LOCAL_KEYS.forEach(k => { try{ localStorage.removeItem(k); }catch(e){} });
+  try{
+    localStorage.setItem(key, typeof value === 'function' ? value() : value);
+    return true;
+  }catch(e){
+    if(!storageFullWarned){
+      storageFullWarned = true;
+      console.warn('Armazenamento do aparelho cheio — salvando só na nuvem', key, e);
+    }
+    return false;
+  }
+}
+
 function saveData(changedId){
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  storeLocal(STORAGE_KEY, ()=> JSON.stringify(data));
   if(!cloudEnabled) return;
   if(changedId === undefined){
     setDoc(roletaDocRef, { watched: data }).catch(err => logCloudError('Falha ao sincronizar roleta', err));
@@ -674,7 +703,7 @@ async function tmdbProviders(tmdbId){
   const json = await tmdbFetch(`/movie/${tmdbId}/watch/providers`);
   const data = (json.results && json.results.BR) || null;
   providersCache[tmdbId] = { at: Date.now(), data };
-  try{ localStorage.setItem(PROVIDERS_CACHE_KEY, JSON.stringify(providersCache)); }catch(e){}
+  if(!localCachesOff) try{ localStorage.setItem(PROVIDERS_CACHE_KEY, JSON.stringify(providersCache)); }catch(e){}
   return data;
 }
 
@@ -691,7 +720,7 @@ async function tmdbDetails(tmdbId){
   const r = await tmdbFetch(`/movie/${tmdbId}`, { language:'pt-BR' });
   const data = { backdrop: r.backdrop_path || null, runtime: r.runtime || null, tagline: r.tagline || null };
   detailsCache[tmdbId] = { at: Date.now(), data };
-  try{ localStorage.setItem(DETAILS_CACHE_KEY, JSON.stringify(detailsCache)); }catch(e){}
+  if(!localCachesOff) try{ localStorage.setItem(DETAILS_CACHE_KEY, JSON.stringify(detailsCache)); }catch(e){}
   return data;
 }
 function formatRuntime(min){
@@ -977,6 +1006,7 @@ const WIKI_CACHE_KEY = "oscar-roleta-wiki-cache";
 let wikiCache = {};
 try{ wikiCache = JSON.parse(localStorage.getItem(WIKI_CACHE_KEY) || "{}"); }catch(e){ wikiCache = {}; }
 function saveWikiCache(){
+  if(localCachesOff) return;
   try{ localStorage.setItem(WIKI_CACHE_KEY, JSON.stringify(wikiCache)); }catch(e){}
 }
 
@@ -1793,7 +1823,7 @@ function loadDiario(){
   return seeded;
 }
 function saveDiarioLocal(){
-  localStorage.setItem(DIARIO_STORAGE_KEY, JSON.stringify(diario));
+  storeLocal(DIARIO_STORAGE_KEY, ()=> JSON.stringify(diario));
 }
 let diario = loadDiario();
 
@@ -1941,9 +1971,11 @@ const DIARIO_VIEW_KEY = 'cinema-pj-diario-view';
 const VIEW_DEFAULT_FLAG = 'cinema-pj-view-default-capas';
 if(!localStorage.getItem(VIEW_DEFAULT_FLAG)){
   try{
-    localStorage.setItem('cinema-pj-diario-view', 'mural');
-    localStorage.setItem('cinema-pj-watchlist-view', 'mural');
-    localStorage.setItem(VIEW_DEFAULT_FLAG, '1');
+    try{
+      localStorage.setItem('cinema-pj-diario-view', 'mural');
+      localStorage.setItem('cinema-pj-watchlist-view', 'mural');
+      localStorage.setItem(VIEW_DEFAULT_FLAG, '1');
+    }catch(e){}
   }catch(e){}
 }
 let diarioView = localStorage.getItem(DIARIO_VIEW_KEY) || 'mural';
@@ -2157,7 +2189,7 @@ diarioViewToggle.addEventListener('click', (ev)=>{
   if(!btn) return;
   playClick();
   diarioView = btn.dataset.view;
-  localStorage.setItem(DIARIO_VIEW_KEY, diarioView);
+  try{ localStorage.setItem(DIARIO_VIEW_KEY, diarioView); }catch(e){}
   updateDiarioViewToggle();
   renderDiario();
 });
@@ -2566,7 +2598,7 @@ function loadWatchlist(){
   return [];
 }
 function saveWatchlistLocal(){
-  localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(watchlist));
+  storeLocal(WATCHLIST_STORAGE_KEY, ()=> JSON.stringify(watchlist));
 }
 let watchlist = loadWatchlist();
 
@@ -2786,7 +2818,7 @@ watchlistViewToggle.addEventListener('click', (ev)=>{
   if(!btn) return;
   playClick();
   watchlistView = btn.dataset.view;
-  localStorage.setItem(WATCHLIST_VIEW_KEY, watchlistView);
+  try{ localStorage.setItem(WATCHLIST_VIEW_KEY, watchlistView); }catch(e){}
   updateWatchlistViewToggle();
   renderWatchlist();
 });
@@ -4366,7 +4398,7 @@ function loadFavoritos(){
   return [];
 }
 function saveFavoritosLocal(){
-  try{ localStorage.setItem(FAVORITOS_STORAGE_KEY, JSON.stringify(favoritos)); }catch(e){}
+  storeLocal(FAVORITOS_STORAGE_KEY, ()=> JSON.stringify(favoritos));
 }
 let favoritos = loadFavoritos();
 
@@ -4833,7 +4865,7 @@ function setActiveTab(tab){
   });
   const topTitle = document.getElementById('topBarTitle');
   if(topTitle) topTitle.textContent = TAB_LABELS[tab] || '';
-  localStorage.setItem(ACTIVE_TAB_KEY, tab);
+  try{ localStorage.setItem(ACTIVE_TAB_KEY, tab); }catch(e){}
   if(tab !== 'roleta'){ fabSpin.classList.remove('visible'); }
   else {
     requestAnimationFrame(()=>{
@@ -5493,7 +5525,7 @@ const saveTimers = {};
 function saveLater(key, get){
   clearTimeout(saveTimers[key]);
   saveTimers[key] = setTimeout(()=>{
-    const run = ()=>{ try{ localStorage.setItem(key, JSON.stringify(get())); }catch(e){} };
+    const run = ()=>{ storeLocal(key, ()=> JSON.stringify(get())); };
     if('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 3000 }); else run();
   }, 1200);
 }
@@ -5763,7 +5795,7 @@ async function loadStreamCatalog(){
     .map(p => ({ key: provKey(p.provider_name), name: p.provider_name.replace(/ (Amazon|Apple TV) Channel$/i, ''), logo: p.logo_path }))
     .filter(p => p.key && !seen.has(p.key) && seen.add(p.key))
     .slice(0, 21);
-  try{ localStorage.setItem(STREAM_CATALOG_KEY, JSON.stringify({ at: Date.now(), list })); }catch(e){}
+  if(!localCachesOff) try{ localStorage.setItem(STREAM_CATALOG_KEY, JSON.stringify({ at: Date.now(), list })); }catch(e){}
   return list;
 }
 
@@ -6791,7 +6823,61 @@ function achStats(){
   const oscarDecades = new Set(MOVIES.filter(m => isWatched(m.id)).map(decadeOf)).size;
   const allDecades = new Set(MOVIES.map(decadeOf)).size;
   const favs = favoritos.filter(f => f && (f.title || f.poster)).length;
+
+  // --- extras das conquistas novas ---
+  const avg = e => computeMedia(e);
+  // "Dia" de cinema começa às 5h (madrugada conta pro dia anterior)
+  const dayOf = e => new Date(e.addedAt - 5 * 3600e3);
+  const onDate = (mo, da) => dated.some(e => { const d = dayOf(e); return d.getMonth() === mo && d.getDate() === da; });
+  const relYear = e => parseInt(String(e.year || '').slice(0, 4), 10);
+  const yearsKnown = diario.map(relYear).filter(y => y > 1880 && y < 2100);
+  const chrono = dated.slice().sort((a, b) => a.addedAt - b.addedAt).map(avg).filter(v => v != null);
+  const runOf = test => { let r = 0, b = 0; chrono.forEach(v => { r = test(v) ? r + 1 : 0; b = Math.max(b, r); }); return b; };
+  // fim de semana: sábado E domingo do mesmo fim de semana
+  const wkDays = {};
+  dated.forEach(e => { const d = dayOf(e), w = d.getDay(); if(w === 6 || w === 0){ const sat = new Date(d); sat.setDate(d.getDate() - (w === 0 ? 1 : 0)); const k = sat.toDateString(); (wkDays[k] = wkDays[k] || new Set()).add(w); wkDays[k + '#n'] = (wkDays[k + '#n'] || 0) + 1; } });
+  const weekendBoth = Object.keys(wkDays).some(k => !k.endsWith('#n') && wkDays[k].size === 2) ? 1 : 0;
+  const weekendMax = Math.max(0, ...Object.keys(wkDays).filter(k => k.endsWith('#n')).map(k => wkDays[k]));
+  const words = t => String(t || '').trim().split(/\s+/).filter(Boolean).length;
+  // Marvel (linha do tempo da Roleta)
+  let mcu = { seen: 0, total: 81, series: 0, has: () => false };
+  if(marvelReady){
+    const map = mcuSeenMap();
+    mcu = {
+      seen: MCU_TIMELINE.filter(m => map.has(m.mid)).length,
+      total: MCU_TIMELINE.length,
+      series: MCU_TIMELINE.filter(m => m.k === 's' && map.has(m.mid)).length,
+      has: tmdbId => MCU_TIMELINE.some(m => !m.s && m.id === tmdbId && map.has(m.mid)),
+    };
+  }
+  const want = watchlist.filter(w => w.wantPaulo && w.wantJulia).length;
+
   return {
+    // novas
+    avgRun8: runOf(v => v >= 8),
+    avgRunLow: runOf(v => v < 5),
+    meh: both.some(e => e.notaPaulo === 5 && e.notaJulia === 5) ? 1 : 0,
+    harshDay: both.some(e => e.notaPaulo === 10 && e.notaJulia === 10) && diario.some(e => avg(e) != null && avg(e) <= 3) ? 1 : 0,
+    old: yearsKnown.some(y => y < 1970) ? 1 : 0,
+    fresh: yearsKnown.some(y => y === year) ? 1 : 0,
+    relDecades: new Set(yearsKnown.map(y => Math.floor(y / 10))).size,
+    sequel: diario.some(e => /(\s(2|3|4|5|II|III|IV)\b|vol\.|parte\s?\d|cap[ií]tulo\s?\d)/i.test(e.title || '')) ? 1 : 0,
+    oneWord: diario.filter(e => words(e.title) === 1).length,
+    longTitle: diario.some(e => String(e.title || '').length >= 40) ? 1 : 0,
+    combo: diario.some(e => entryGenres(e).length >= 3) ? 1 : 0,
+    fri13: dated.some(e => { const d = dayOf(e); return d.getDay() === 5 && d.getDate() === 13 && entryGenres(e).includes('terror'); }) ? 1 : 0,
+    valentine: onDate(5, 12) ? 1 : 0,
+    christmas: (onDate(11, 24) || onDate(11, 25)) ? 1 : 0,
+    newYear: onDate(0, 1) ? 1 : 0,
+    matine: dated.some(e => { const h = new Date(e.addedAt).getHours(); return h >= 6 && h < 12; }) ? 1 : 0,
+    weekendBoth, weekendMax,
+    wantBoth: want,
+    mcuSeen: mcu.seen, mcuTotal: mcu.total, mcuSeries: mcu.series,
+    mcuAvengers: mcu.has(24428) ? 1 : 0,
+    mcuSnap: mcu.has(299536) ? 1 : 0,
+    mcuEndgame: mcu.has(299534) ? 1 : 0,
+    mcuSpider: mcu.has(634649) ? 1 : 0,
+
     year,
     n: diario.length,
     nYear: dated.filter(e => new Date(e.addedAt).getFullYear() === year).length,
@@ -6862,6 +6948,60 @@ function achList(){
     A('duo1', 'users', 'A dois', 'Terminar uma Sessão a dois', s.duo, 1, 'Casal'),
     A('duo5', 'users', 'Rotina de casal', '5 Sessões a dois', s.duo, 5, 'Casal'),
     A('duoMatch', 'sparkles', 'Deu match', 'Os dois votarem "sim" no mesmo filme', s.duoMatch, 1, 'Casal'),
+
+    // ---------- novas ----------
+    A('n200', 'book-open', 'Filmoteca', '200 filmes no diário', s.n, 200, 'Diário'),
+    A('streak8', 'flame', 'Virou hábito', '8 semanas seguidas com filme', s.weekStreak, 8, 'Diário'),
+    A('matine', 'clock', 'Sessão matinê', 'Registrar um filme antes do meio-dia', s.matine, 1, 'Diário'),
+    A('weekend', 'sofa', 'Fim de semana de cinema', 'Filme no sábado e no domingo do mesmo fim de semana', s.weekendBoth, 1, 'Diário'),
+    A('festival', 'popcorn', 'Festival particular', '5 filmes num mesmo fim de semana', s.weekendMax, 5, 'Diário'),
+
+    A('osc25', 'trophy', 'Academia em casa', '25 vencedores do Oscar', s.oscar, 25, 'Oscar'),
+
+    A('all15', 'compass', 'Todos os sabores', `Um filme de cada um dos ${MOVIE_GENRES.length} gêneros`, s.genresDistinct, MOVIE_GENRES.length, 'Gêneros'),
+    A('combo', 'layout-grid', 'Combo completo', 'Um filme com 3 gêneros ou mais', s.combo, 1, 'Gêneros'),
+    A('crime10', 'fingerprint', 'Detetives de sofá', '10 filmes de crime', s.g.crime || 0, 10, 'Gêneros'),
+    A('suspense10', 'eye', 'Roendo as unhas', '10 suspenses', s.g.suspense || 0, 10, 'Gêneros'),
+    A('doc5', 'camera', 'Curiosos', '5 documentários', s.g.documentario || 0, 5, 'Gêneros'),
+    A('bio5', 'book-open', 'Baseado em fatos reais', '5 biografias', s.g.biografia || 0, 5, 'Gêneros'),
+    A('musical3', 'music', 'Todo mundo canta', '3 musicais', s.g.musical || 0, 3, 'Gêneros'),
+    A('war5', 'shield', 'Trincheira', '5 filmes de guerra', s.g.guerra || 0, 5, 'Gêneros'),
+    A('fantasy10', 'wand-2', 'Terra média', '10 fantasias', s.g.fantasia || 0, 10, 'Gêneros'),
+    A('drama20', 'drama', 'Lencinho do lado', '20 dramas', s.g.drama || 0, 20, 'Gêneros'),
+
+    A('cinema25', 'clapperboard', 'Cartão fidelidade', '25 filmes no cinema', s.cinema, 25, 'Onde'),
+    A('casa100', 'sofa', 'O sofá tem o formato de vocês', '100 filmes em casa', s.casa, 100, 'Onde'),
+
+    A('meh', 'meh', 'Nem fede nem cheira', 'Os dois darem 5 pro mesmo filme', s.meh, 1, 'Notas'),
+    A('hot3', 'trending', 'Maré boa', '3 filmes seguidos com média 8 ou mais', s.avgRun8, 3, 'Notas'),
+    A('cold3', 'rotate-ccw', 'Maré de azar', '3 filmes seguidos com média abaixo de 5', s.avgRunLow, 3, 'Notas'),
+    A('extremes', 'scale', 'Do céu ao inferno', 'Ter um 10 dos dois e um filme com média 3 ou menos', s.harshDay, 1, 'Notas'),
+
+    A('old', 'clock', 'Filme da vovó', 'Ver um filme lançado antes de 1970', s.old, 1, 'Viagem no tempo'),
+    A('fresh', 'sparkles', 'Saiu do forno', `Ver um filme lançado em ${s.year}`, s.fresh, 1, 'Viagem no tempo'),
+    A('decades5', 'clock', 'Máquina do tempo', 'Filmes lançados em 5 décadas diferentes', s.relDecades, 5, 'Viagem no tempo'),
+    A('sequel', 'rotate-ccw', 'Continua…', 'Ver uma continuação (2, 3, Vol., Parte…)', s.sequel, 1, 'Viagem no tempo'),
+    A('oneword', 'pencil', 'Curto e grosso', '5 filmes com nome de uma palavra só', s.oneWord, 5, 'Viagem no tempo'),
+    A('longtitle', 'notebook-pen', 'Respira fundo', 'Um filme com nome de 40 letras ou mais', s.longTitle, 1, 'Viagem no tempo'),
+
+    A('valentine', 'heart', 'Dia dos Namorados', 'Registrar um filme no dia 12 de junho', s.valentine, 1, 'Datas'),
+    A('christmas', 'sparkles', 'Noite feliz', 'Filme na véspera ou no dia de Natal', s.christmas, 1, 'Datas'),
+    A('newyear', 'calendar-heart', 'Ano novo, filme novo', 'Registrar um filme no dia 1º de janeiro', s.newYear, 1, 'Datas'),
+    A('fri13', 'ghost', 'Sexta-feira 13', 'Um terror numa sexta-feira 13', s.fri13, 1, 'Datas'),
+
+    A('wantBoth', 'flame', 'Os dois querem', 'Um filme no "Quero ver" com o fogo dos dois', s.wantBoth, 1, 'Casal'),
+    A('list50', 'list', 'A lista só cresce', '50 filmes no "Quero ver"', s.list, 50, 'Casal'),
+    A('duo10', 'users', 'Casal decidido', '10 Sessões a dois', s.duo, 10, 'Casal'),
+    A('duoMatch5', 'sparkles', 'Almas gêmeas', '5 matches na Sessão a dois', s.duoMatch, 5, 'Casal'),
+
+    A('mcu1', 'shield', 'Começa a saga', 'Dar a primeira nota na linha do tempo da Marvel', s.mcuSeen, 1, 'Marvel'),
+    A('mcuAvengers', 'shield', 'Vingadores, avante!', 'Ver Os Vingadores (2012)', s.mcuAvengers, 1, 'Marvel'),
+    A('mcuSnap', 'sparkles', 'O estalo', 'Ver Vingadores: Guerra Infinita', s.mcuSnap, 1, 'Marvel'),
+    A('mcuEndgame', 'heart', 'Eu te amo 3000', 'Ver Vingadores: Ultimato', s.mcuEndgame, 1, 'Marvel'),
+    A('mcuSpider', 'eye', 'Multiverso aberto', 'Ver Homem-Aranha: Sem Volta Para Casa', s.mcuSpider, 1, 'Marvel'),
+    A('mcuSeries', 'tv', 'Maratona no sofá', '10 temporadas de séries da Marvel', s.mcuSeries, 10, 'Marvel'),
+    A('mcuHalf', 'shield', 'Meio multiverso', 'Metade da linha do tempo da Marvel', s.mcuSeen, Math.ceil(s.mcuTotal / 2), 'Marvel'),
+    A('mcuAll', 'trophy', 'Universo completo', `Os ${s.mcuTotal} da linha do tempo da Marvel`, s.mcuSeen, s.mcuTotal, 'Marvel'),
   ];
 }
 
